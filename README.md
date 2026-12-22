@@ -26,7 +26,13 @@ The app has step-by-step instructions for each phone maker under Settings > Perm
 
 ## Warnings from other apps
 
-Some apps, mostly banking apps, refuse to open while an accessibility service they don't know is on. Turn Feedbrake off first with the button in its notification or the Quick Settings tile, or use Lite, which has no accessibility service. Feedbrake does not try to hide from these apps.
+Some apps, mostly banking apps, refuse to open while an accessibility service they don't know is on. Choose them under Settings > Turn off for certain apps: Feedbrake switches its accessibility service off when one opens. Android does not let apps switch such a service on again by themselves, so by default you get a reminder to tap. To make it automatic, allow usage access and run this once from a computer:
+
+```
+adb shell pm grant com.reelcounter.app android.permission.WRITE_SECURE_SETTINGS
+```
+
+Or use Lite, which has no accessibility service. Feedbrake does not try to hide from these apps.
 
 ## Building
 
@@ -40,7 +46,7 @@ Test APKs land in `app/build/outputs/apk/`.
 
 1. Once only: run `scripts/create-signing-key.sh` and add the two GitHub secrets it names.
 2. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-3. Push a tag, for example `v2.1.0`. GitHub Actions publishes both signed APKs.
+3. Push a tag, for example `v2.2.0`. GitHub Actions publishes both signed APKs.
 
 Version 1.x was signed with a throwaway debug key, so 1.x users must uninstall once before installing 2.0. Later updates install normally.
 

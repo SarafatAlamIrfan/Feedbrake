@@ -1,12 +1,19 @@
 package com.reelcounter.app
 
-import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import com.reelcounter.app.core.Metric
+import com.reelcounter.app.core.Platform
 import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.UsageAccess
+import com.reelcounter.app.service.AutoPause
 import com.reelcounter.app.service.CounterService
 import com.reelcounter.app.service.Haptics
 import com.reelcounter.app.service.ReelAccessibilityService
@@ -23,14 +30,14 @@ object Edition {
     const val PERMISSION_TITLE = "Feedbrake uses Android's accessibility permission"
     val disclosure = listOf(
         "What it's for" to "To notice when you swipe to the next video, show the counter, and take you out of the feed when you ask.",
-        "What it sees" to "Only the apps you choose. Android sends Feedbrake nothing from any other app.",
+        "What it sees" to "Only the apps you choose. If you ask it to turn off for certain apps, it also notices when one of those opens, and nothing else about them.",
         "What it keeps" to "How many videos and how long, per app and day. No text, no video titles, no accounts. It stays on this phone, and Feedbrake has no internet access.",
     )
 
-    fun isTracking(context: Context): Boolean = ReelAccessibilityService.isRunning || isSwitchedOn(context)
+    fun isTracking(context: Context): Boolean = ReelAccessibilityService.isRunning || AutoPause.isSwitchedOn(context)
 
     /** Switched on in Android settings, but the phone has closed the service. */
-    fun isStalled(context: Context): Boolean = !ReelAccessibilityService.isRunning && isSwitchedOn(context)
+    fun isStalled(context: Context): Boolean = !ReelAccessibilityService.isRunning && AutoPause.isSwitchedOn(context)
 
     fun turnOff(context: Context) = ReelAccessibilityService.turnOff()
 
@@ -40,12 +47,57 @@ object Edition {
 
     fun previewVibration(context: Context) = Haptics.tick(context)
 
+    fun testVibration(context: Context) = Haptics.test(context)
+
+    /** Opens [app] after Feedbrake has gone, for apps that check the moment they start. */
+    fun openPaused(context: Context, app: Platform) {
+        val launch = context.packageManager.getLaunchIntentForPackage(app.id) ?: return
+        ReelAccessibilityService.pauseFor(app)
+        Handler(Looper.getMainLooper()).postDelayed({ context.startActivity(launch) }, 700)
+    }
+
+    /** Optional extras that let Feedbrake come back after it turned itself off. */
+    fun pauseSteps(context: Context): List<SetupStep> = listOf(
+        SetupStep(
+            title = "Notice when the app is closed",
+            why = "Usage access tells Feedbrake which app is open. Without it, the reminder shows straight away.",
+            howTo = listOf("Tap the button. If you see a list, choose Feedbrake.", "Turn on Permit usage access."),
+            actionLabel = "Open usage access",
+            action = {
+                Phone.open(
+                    it,
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.fromParts("package", it.packageName, null)),
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS),
+                )
+            },
+            done = UsageAccess.hasAccess(context),
+        ),
+        SetupStep(
+            title = "Turn on again by itself",
+            why = "Android only allows this if you permit it once from a computer. Without it, you get a reminder to tap.",
+            howTo = listOf(
+                "On the phone, turn on USB debugging in Developer options and connect it to a computer that has adb.",
+                "On the computer, run: ${grantCommand(context)}",
+            ),
+            actionLabel = "Copy command",
+            action = {
+                it.getSystemService(ClipboardManager::class.java)
+                    .setPrimaryClip(ClipData.newPlainText("Feedbrake", grantCommand(it)))
+            },
+            done = AutoPause.canSwitchOn(context),
+            note = "This lets Feedbrake change protected system settings. It only uses it for its own accessibility switch. Uninstalling removes it.",
+        ),
+    )
+
+    private fun grantCommand(context: Context) =
+        "adb shell pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS"
+
     fun setupSteps(context: Context): List<SetupStep> = listOfNotNull(
         // First, because phones that close background apps also switch the permission straight back off.
         Phone.keepRunningStep(context, APP_NAME),
         SetupStep(
             title = "Turn on Feedbrake",
-            why = "This is the only permission Feedbrake needs.",
+            why = "This is the only permission Feedbrake needs to count.",
             howTo = when (Phone.maker) {
                 Maker.VIVO -> listOf(
                     "Tap the button. If you land on the main Settings page, go to Shortcuts & accessibility > Accessibility.",
@@ -77,19 +129,11 @@ object Edition {
         Phone.restrictedSettingsStep(context, "accessibility", APP_NAME, sinceSdk = 33),
     )
 
-    private fun component(context: Context) = ComponentName(context, ReelAccessibilityService::class.java)
-
     private fun accessibilityIntent(context: Context): Intent {
         // These extras highlight Feedbrake's row on phones that keep the standard settings app.
-        val key = component(context).flattenToString()
+        val key = AutoPause.component(context).flattenToString()
         return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             .putExtra(":settings:fragment_args_key", key)
             .putExtra(":settings:show_fragment_args", Bundle().apply { putString(":settings:fragment_args_key", key) })
     }
-
-    private fun isSwitchedOn(context: Context): Boolean =
-        Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-            .orEmpty()
-            .split(':')
-            .any { ComponentName.unflattenFromString(it) == component(context) }
 }

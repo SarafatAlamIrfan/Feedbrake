@@ -30,6 +30,7 @@ import com.reelcounter.app.ui.screens.WarningsScreen
 import com.reelcounter.app.ui.screens.AddAppsScreen
 import com.reelcounter.app.ui.screens.DisclosureScreen
 import com.reelcounter.app.ui.screens.HistoryScreen
+import com.reelcounter.app.ui.screens.PauseAppsScreen
 import com.reelcounter.app.ui.screens.SettingsScreen
 import com.reelcounter.app.ui.screens.SetupScreen
 import com.reelcounter.app.ui.screens.TodayScreen
@@ -45,6 +46,7 @@ enum class Screen(val tab: String? = null, val icon: ImageVector? = null) {
     SETUP,
     WARNINGS,
     ADD_APPS,
+    PAUSE_APPS,
 }
 
 class AppActions(
@@ -112,6 +114,8 @@ fun AppUi(
                         onOpenSetup = openSetup,
                         onOpenWarnings = { go(Screen.WARNINGS) },
                         onAddApps = { go(Screen.ADD_APPS) },
+                        onPauseApps = { go(Screen.PAUSE_APPS) },
+                        onTestVibration = { Edition.testVibration(context) },
                         onPreviewVibration = { Edition.previewVibration(context) },
                         onExport = actions.export,
                         onClear = store::clearHistory,
@@ -131,14 +135,23 @@ fun AppUi(
                     onRemove = { app -> store.update { it.withoutApp(app) } },
                     onBack = { go(Screen.SETTINGS) },
                 )
-                Screen.WARNINGS -> WarningsScreen(status != TrackingStatus.OFF, actions.turnOff, onBack = { go(Screen.SETTINGS) })
+                Screen.PAUSE_APPS -> PauseAppsScreen(
+                    settings = settings,
+                    onAdd = { app ->
+                        store.update { it.withPauseApp(app) }
+                        actions.requestNotifications()
+                    },
+                    onRemove = { app -> store.update { it.withoutPauseApp(app) } },
+                    onBack = { go(Screen.SETTINGS) },
+                )
+                Screen.WARNINGS -> WarningsScreen(status != TrackingStatus.OFF, { go(Screen.PAUSE_APPS) }, actions.turnOff, onBack = { go(Screen.SETTINGS) })
             }
         }
     }
 
     when (screen) {
         Screen.TODAY -> Unit
-        Screen.WARNINGS, Screen.ADD_APPS -> BackHandler { go(Screen.SETTINGS) }
+        Screen.WARNINGS, Screen.ADD_APPS, Screen.PAUSE_APPS -> BackHandler { go(Screen.SETTINGS) }
         else -> BackHandler { go(Screen.TODAY) }
     }
 }

@@ -91,3 +91,31 @@ class UsageTallyTest {
     }
     @Test fun `other apps are ignored`() = assertEquals(0, tally(on("bank", 100), off("bank", 500)))
 }
+
+class ReturnWatchTest {
+    private val watch = ReturnWatch(setOf("bank"), setOf("ig"), graceMillis = 15_000)
+
+    @Test fun `stays off while the app is open`() {
+        assertFalse(watch.update("bank", 0))
+        assertFalse(watch.update("bank", 600_000))
+    }
+
+    @Test fun `a quick look at another app does not end it`() {
+        watch.update("bank", 0)
+        assertFalse(watch.update("sms", 10_000))
+        assertFalse(watch.update("bank", 20_000))
+        assertFalse(watch.update("sms", 30_000))
+        assertTrue(watch.update("sms", 45_000))
+    }
+
+    @Test fun `opening a tracked app ends it at once`() {
+        watch.update("bank", 0)
+        assertTrue(watch.update("ig", 2_000))
+    }
+
+    @Test fun `a late report of the previous app is not mistaken for closing`() {
+        assertFalse(watch.update("ig", 0))
+        assertFalse(watch.update("bank", 1_500))
+        assertFalse(watch.update(null, 60_000))
+    }
+}

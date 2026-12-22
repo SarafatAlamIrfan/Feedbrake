@@ -41,10 +41,10 @@ class CounterNotifier(private val context: Context) {
     fun updateCounter(count: Int, limit: Int) = manager.notify(COUNTER_ID, counter(count, limit))
 
     /** Left behind after turning tracking off, so turning it on again is one tap away. */
-    fun showOffReminder() = manager.notify(
+    fun showOffReminder(forApp: String? = null) = manager.notify(
         OFF_ID,
         base(COUNTER)
-            .setContentTitle("Feedbrake is off")
+            .setContentTitle(if (forApp == null) "Feedbrake is off" else "Feedbrake is off for $forApp")
             .setContentText("Tap to turn it on again")
             .setAutoCancel(true)
             .setContentIntent(
@@ -54,6 +54,17 @@ class CounterNotifier(private val context: Context) {
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
+            .build(),
+    )
+
+    /** Replaces the counter while Feedbrake is off for another app. */
+    fun showPaused(app: String, comesBack: Boolean) = manager.notify(
+        COUNTER_ID,
+        base(COUNTER)
+            .setContentTitle("Feedbrake is off for $app")
+            .setContentText(if (comesBack) "Turns on again after you close it" else "You'll get a reminder after you close it")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .build(),
     )
 

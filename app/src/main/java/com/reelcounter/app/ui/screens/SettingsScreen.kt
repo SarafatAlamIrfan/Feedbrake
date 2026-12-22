@@ -45,7 +45,9 @@ fun SettingsScreen(
     onOpenSetup: () -> Unit,
     onOpenWarnings: () -> Unit,
     onAddApps: () -> Unit,
+    onPauseApps: () -> Unit,
     onPreviewVibration: () -> Unit,
+    onTestVibration: () -> Unit,
     onExport: () -> Unit,
     onClear: () -> Unit,
 ) {
@@ -94,6 +96,7 @@ fun SettingsScreen(
         LinkRow("Add another app", "Choose from the apps on this phone", onAddApps)
 
         if (Edition.HAS_OVERLAYS) LiveCounterSettings(settings, hasCentredCamera, onChange, onNeedNotifications, onPreviewVibration)
+        if (Edition.HAS_OVERLAYS && settings.haptics) LinkRow("Test vibration", "Buzzes now, and again in 5 seconds so you can try it in another app", onTestVibration)
 
         SectionTitle("Appearance")
         Column(Modifier.selectableGroup()) {
@@ -111,6 +114,10 @@ fun SettingsScreen(
 
         SectionTitle("Help")
         LinkRow("Permissions", "Step by step for your phone", onOpenSetup)
+        if (Edition.HAS_OVERLAYS) {
+            val n = settings.pauseApps.size
+            LinkRow("Turn off for certain apps", if (n == 0) "For apps that refuse to open while Feedbrake is on" else "$n chosen", onPauseApps)
+        }
         LinkRow("Another app shows a warning", "Why it happens and what to do", onOpenWarnings)
 
         SectionTitle("Your data")

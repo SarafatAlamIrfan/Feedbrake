@@ -5,6 +5,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import com.reelcounter.app.core.Metric
+import com.reelcounter.app.core.Platform
+import com.reelcounter.app.data.UsageAccess
 import com.reelcounter.app.monitor.MonitorService
 import com.reelcounter.app.monitor.UsageReader
 import com.reelcounter.app.setup.Maker
@@ -24,7 +26,7 @@ object Edition {
         "What it keeps" to "Minutes per app and day. It stays on this phone, and Feedbrake Lite has no internet access.",
     )
 
-    fun isTracking(context: Context): Boolean = UsageReader.hasAccess(context)
+    fun isTracking(context: Context): Boolean = UsageAccess.hasAccess(context)
 
     /** Lite reads Android's own log, so nothing is missed while it is closed. */
     fun isStalled(context: Context): Boolean = false
@@ -41,6 +43,13 @@ object Edition {
     }
 
     fun previewVibration(context: Context) = Unit
+
+    fun testVibration(context: Context) = Unit
+
+    // Lite has no accessibility service, so there is nothing to turn off for other apps.
+    fun openPaused(context: Context, app: Platform) = Unit
+
+    fun pauseSteps(context: Context): List<SetupStep> = emptyList()
 
     fun setupSteps(context: Context): List<SetupStep> = listOfNotNull(
         SetupStep(

@@ -22,6 +22,8 @@ data class Settings(
     val haptics: Boolean = true,
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val hideFromRecents: Boolean = false,
+    /** Feedbrake turns itself off while one of these is open. */
+    val pauseApps: List<Platform> = emptyList(),
     val setupSeen: Boolean = false,
 ) {
     /** Everything the user can switch on or off. */
@@ -32,7 +34,14 @@ data class Settings(
     /** The tracked app a package belongs to, or null if it is not being tracked. */
     fun trackedApp(packageName: String): Platform? = platforms.firstOrNull { packageName in it.packageNames }
 
-    fun withApp(app: Platform) = copy(customApps = customApps - app + app, platforms = platforms + app)
+    fun withApp(app: Platform) = copy(customApps = customApps - app + app, platforms = platforms + app, pauseApps = pauseApps - app)
 
     fun withoutApp(app: Platform) = copy(customApps = customApps - app, platforms = platforms - app)
+
+    fun pauseApp(packageName: String): Platform? = pauseApps.firstOrNull { packageName in it.packageNames }
+
+    /** An app can't be tracked and paused for at the same time. */
+    fun withPauseApp(app: Platform) = withoutApp(app).copy(pauseApps = pauseApps - app + app)
+
+    fun withoutPauseApp(app: Platform) = copy(pauseApps = pauseApps - app)
 }

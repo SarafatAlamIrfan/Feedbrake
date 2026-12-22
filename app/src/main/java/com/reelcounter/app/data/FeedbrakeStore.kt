@@ -24,9 +24,7 @@ class FeedbrakeStore internal constructor(
     private val lock = Any()
 
     /** Every app the user ever added. Removed ones stay here so their old days keep adding up. */
-    private var everAdded: List<Platform> = prefs.getString(CUSTOM_APPS, null).orEmpty().lines()
-        .filter { '\t' in it }
-        .map { Platform.custom(it.substringBefore('\t'), it.substringAfter('\t')) }
+    private var everAdded: List<Platform> = readApps(CUSTOM_APPS)
     private val knownApps get() = Platform.builtIn + everAdded
 
     private val _today = MutableStateFlow(readDay(currentDate()))
@@ -80,7 +78,8 @@ class FeedbrakeStore internal constructor(
             putInt("reel_limit", s.reelLimit)
             putInt("minute_limit", s.minuteLimit)
             everAdded = (s.customApps + everAdded).distinct()
-            putString(CUSTOM_APPS, everAdded.joinToString("\n") { "${it.id}\t${it.displayName.replace(Regex("\\s+"), " ")}" })
+            putString(CUSTOM_APPS, appLines(everAdded))
+            putString(PAUSE_APPS, appLines(s.pauseApps))
             putString(REMOVED_APPS, (everAdded - s.customApps.toSet()).joinToString("\n") { it.id })
             s.apps.forEach { putBoolean("track_platform_${it.id}", it in s.platforms) }
             putBoolean("show_pill", s.pill)
@@ -166,15 +165,25 @@ class FeedbrakeStore internal constructor(
             pillPosition = enumPref("pill_position", d.pillPosition),
             atLimit = enumPref("at_limit", d.atLimit),
             haptics = prefs.getBoolean("haptics", d.haptics),
+            pauseApps = readApps(PAUSE_APPS),
             setupSeen = prefs.getBoolean("setup_seen", d.setupSeen),
         )
     }
+
+    /** One app per line: package name, tab, label. */
+    private fun appLines(apps: List<Platform>) =
+        apps.joinToString("\n") { "${it.id}\t${it.displayName.replace(Regex("\\s+"), " ")}" }
+
+    private fun readApps(key: String): List<Platform> = prefs.getString(key, null).orEmpty().lines()
+        .filter { '\t' in it }
+        .map { Platform.custom(it.substringBefore('\t'), it.substringAfter('\t')) }
 
     private inline fun <reified T : Enum<T>> enumPref(key: String, default: T): T =
         enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } ?: default
 
     companion object {
         private const val CUSTOM_APPS = "custom_apps"
+        private const val PAUSE_APPS = "pause_apps"
         private const val REMOVED_APPS = "removed_apps"
         private const val ALLOWED_DAY = "allowed_day"
         private const val ALLOWED_UNTIL = "allowed_until"

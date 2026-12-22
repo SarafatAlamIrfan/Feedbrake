@@ -15,10 +15,12 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,23 +34,19 @@ import com.reelcounter.app.core.Platform
 import com.reelcounter.app.data.Settings
 import com.reelcounter.app.setup.InstalledApp
 import com.reelcounter.app.setup.InstalledApps
+import com.reelcounter.app.ui.components.Line
 import com.reelcounter.app.ui.components.Muted
 import com.reelcounter.app.ui.components.ScreenPadding
 import com.reelcounter.app.ui.components.ScreenTitle
+import com.reelcounter.app.ui.components.SectionTitle
 import com.reelcounter.app.ui.theme.Type
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 @Composable
 fun AddAppsScreen(settings: Settings, onAdd: (Platform) -> Unit, onRemove: (Platform) -> Unit, onBack: () -> Unit) {
-    val context = LocalContext.current
-    val installed by produceState<List<InstalledApp>?>(null) {
-        value = withContext(Dispatchers.IO) { InstalledApps.load(context) }
-    }
-    var query by rememberSaveable { mutableStateOf("") }
-
-    Column(Modifier.fillMaxSize()) {
-        ScreenTitle("Add apps", onBack)
+    AppPicker("Add apps", settings.customApps, onAdd, onRemove, onBack) {
         Muted(
             if (Edition.metric == Metric.REELS) {
                 "Videos are counted where one fills the screen and you swipe up for the next. Some apps may not work."
@@ -57,33 +55,84 @@ fun AddAppsScreen(settings: Settings, onAdd: (Platform) -> Unit, onRemove: (Plat
             },
             Modifier.padding(horizontal = ScreenPadding),
         )
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp),
-            label = { Text("Search apps") },
-            singleLine = true,
+    }
+}
+
+/** The apps Feedbrake turns itself off for, plus the optional steps that let it come back alone. */
+@Composable
+fun PauseAppsScreen(settings: Settings, onAdd: (Platform) -> Unit, onRemove: (Platform) -> Unit, onBack: () -> Unit) {
+    val context = LocalContext.current
+    // Permissions are given outside the app, so keep looking.
+    val steps by produceState(Edition.pauseSteps(context)) {
+        while (true) {
+            delay(1_000)
+            value = Edition.pauseSteps(context)
+        }
+    }
+    AppPicker("Turn off for apps", settings.pauseApps, onAdd, onRemove, onBack, onOpen = { Edition.openPaused(context, it) }) {
+        Muted(
+            "Feedbrake turns off when you open an app you tick here. If the app still shows a warning, open it with the Open button, which turns Feedbrake off first.",
+            Modifier.padding(horizontal = ScreenPadding),
         )
-        val all = installed
-        val shown = all?.filter { it.app.displayName.contains(query.trim(), ignoreCase = true) }
-        when {
-            shown == null -> Muted("Loading your apps…", Modifier.padding(ScreenPadding))
-            shown.isEmpty() -> Muted("No app found with that name.", Modifier.padding(ScreenPadding))
-            else -> LazyColumn(Modifier.fillMaxSize()) {
-                items(shown, key = { it.app.id }) { item ->
-                    val added = item.app in settings.customApps
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .toggleable(added, role = Role.Checkbox) { on -> if (on) onAdd(item.app) else onRemove(item.app) }
-                            .padding(horizontal = ScreenPadding, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Image(item.icon, contentDescription = null, Modifier.size(40.dp))
-                        Spacer(Modifier.width(16.dp))
-                        Text(item.app.displayName, Modifier.weight(1f), style = Type.body)
-                        Checkbox(added, onCheckedChange = null)
-                    }
+        if (settings.pauseApps.isNotEmpty() && steps.any { it.done != true }) {
+            SectionTitle("Optional")
+            steps.filter { it.done != true }.forEach { Step(it, primary = false) }
+            Line()
+        }
+    }
+}
+
+@Composable
+private fun AppPicker(
+    title: String,
+    chosen: List<Platform>,
+    onAdd: (Platform) -> Unit,
+    onRemove: (Platform) -> Unit,
+    onBack: () -> Unit,
+    onOpen: ((Platform) -> Unit)? = null,
+    intro: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val installed by produceState<List<InstalledApp>?>(null) {
+        value = withContext(Dispatchers.IO) { InstalledApps.load(context) }
+    }
+    var query by rememberSaveable { mutableStateOf("") }
+    // Already chosen apps first. Only sorted on opening, so rows don't jump while ticking.
+    val ordered = remember(installed) { installed?.sortedByDescending { it.app in chosen } }
+    val shown = ordered?.filter { it.app.displayName.contains(query.trim(), ignoreCase = true) }
+
+    Column(Modifier.fillMaxSize()) {
+        ScreenTitle(title, onBack)
+        LazyColumn(Modifier.fillMaxSize()) {
+            item(key = "intro") { Column { intro() } }
+            item(key = "search") {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp),
+                    label = { Text("Search apps") },
+                    singleLine = true,
+                )
+            }
+            if (shown.isNullOrEmpty()) {
+                item(key = "empty") {
+                    Muted(if (shown == null) "Loading your apps…" else "No app found with that name.", Modifier.padding(ScreenPadding))
+                }
+            }
+            items(shown.orEmpty(), key = { "app:${it.app.id}" }) { item ->
+                val added = item.app in chosen
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(added, role = Role.Checkbox) { on -> if (on) onAdd(item.app) else onRemove(item.app) }
+                        .padding(horizontal = ScreenPadding, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Image(item.icon, contentDescription = null, Modifier.size(40.dp))
+                    Spacer(Modifier.width(16.dp))
+                    Text(item.app.displayName, Modifier.weight(1f), style = Type.body)
+                    if (added && onOpen != null) TextButton(onClick = { onOpen(item.app) }) { Text("Open", style = Type.label) }
+                    Checkbox(added, onCheckedChange = null)
                 }
             }
         }

@@ -66,7 +66,7 @@ fun SetupScreen(steps: List<SetupStep>, tracking: Boolean, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Step(step: SetupStep, primary: Boolean) {
+fun Step(step: SetupStep, primary: Boolean) {
     val context = LocalContext.current
     Column(Modifier.padding(horizontal = ScreenPadding, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

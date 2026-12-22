@@ -82,6 +82,17 @@ class FeedbrakeStoreTest {
         assertFalse(store.settings.value.notification)
     }
 
+    @Test fun `an app is either tracked or paused for`() {
+        val app = Platform.custom("com.example.pay", "Pay")
+        store.update { it.withApp(app) }
+        store.update { it.withPauseApp(app) }
+        val saved = FeedbrakeStore(prefs) { date }.settings.value
+        assertEquals(app, saved.pauseApp("com.example.pay"))
+        assertEquals(null, saved.trackedApp("com.example.pay"))
+        store.update { it.withApp(app) }
+        assertTrue(store.settings.value.pauseApps.isEmpty())
+    }
+
     @Test fun `settings survive a restart and deleting history`() {
         store.update { it.copy(reelLimit = 20, atLimit = AtLimit.NOTIFY, platforms = setOf(TIKTOK)) }
         store.addReels(TIKTOK, 3)

@@ -23,6 +23,7 @@ import com.reelcounter.app.core.BrakePolicy
 import com.reelcounter.app.core.formatMinutes
 import com.reelcounter.app.data.AtLimit
 import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.UsageAccess
 
 /** Keeps today's time current while the screen is on and says when the limit is reached. */
 class MonitorService : Service() {
@@ -33,13 +34,13 @@ class MonitorService : Service() {
 
     private val check = object : Runnable {
         override fun run() {
-            if (!UsageReader.hasAccess(this@MonitorService)) {
+            if (!UsageAccess.hasAccess(this@MonitorService)) {
                 stopSelf()
                 return
             }
             val before = front
             // Looks back a little further than the interval so no switch is missed.
-            front = UsageReader.lastResumed(this@MonitorService, CHECK_MS * 2) ?: front
+            front = UsageAccess.lastResumed(this@MonitorService, CHECK_MS * 2) ?: front
             val settings = store.settings.value
             if (listOfNotNull(before, front).any { settings.trackedApp(it) != null }) {
                 UsageReader.refresh(this@MonitorService)
@@ -151,6 +152,6 @@ class MonitorService : Service() {
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val expected = intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
-        if (expected && UsageReader.hasAccess(context)) MonitorService.start(context)
+        if (expected && UsageAccess.hasAccess(context)) MonitorService.start(context)
     }
 }

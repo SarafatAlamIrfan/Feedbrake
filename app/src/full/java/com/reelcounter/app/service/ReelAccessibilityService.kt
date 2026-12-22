@@ -56,6 +56,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private var gestureList: AccessibilityNodeInfo? = null
     private var gesturePlatform: Platform? = null
     private var viewerCheckQueued = false
+    private var pausing = false
 
     override fun onServiceConnected() {
         store = FeedbrakeStore.get(this)
@@ -69,7 +70,14 @@ class ReelAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (running !== this) return
-        val platform = event.packageName?.let { store.settings.value.trackedApp(it.toString()) } ?: return
+        val pkg = event.packageName?.toString() ?: return
+        val settings = store.settings.value
+        settings.pauseApp(pkg)?.let { app ->
+            // Nothing else is ever looked at in these apps, only that one opened.
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) pauseFor(app)
+            return
+        }
+        val platform = settings.trackedApp(pkg) ?: return
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) onScrolled(event, platform) else queueViewerCheck()
     }
 
@@ -96,13 +104,22 @@ class ReelAccessibilityService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         scope.cancel()
         running = null
-        CounterService.stop(this)
+        if (!pausing) CounterService.stop(this)
+    }
+
+    /** Really switches the service off, then leaves [CounterService] to watch for the app closing. */
+    private fun pauseFor(app: Platform) {
+        if (pausing) return
+        pausing = true
+        val watching = CounterService.pauseFor(this, app)
+        disableSelf()
+        if (!watching) notifier.showOffReminder(app.displayName)
     }
 
     // --- Settings -------------------------------------------------------------------------------
 
     private fun onSettingsChanged(settings: Settings) {
-        limitToChosenApps(settings.platforms)
+        limitToChosenApps(settings.platforms + settings.pauseApps)
         if (settings.notification) CounterService.start(this) else CounterService.stop(this)
         val s = session ?: return
         if (s.platform !in settings.platforms) endSession() else showCounter(s, settings)
@@ -303,6 +320,11 @@ class ReelAccessibilityService : AccessibilityService() {
             val service = running ?: return
             service.disableSelf()
             service.notifier.showOffReminder()
+        }
+
+        /** Turns off for [app] before it is even opened, so it never sees the service. */
+        fun pauseFor(app: Platform) {
+            running?.pauseFor(app)
         }
     }
 }
