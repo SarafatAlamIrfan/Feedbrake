@@ -52,31 +52,41 @@ fun DisclosureScreen(onAccept: () -> Unit, onSkip: () -> Unit) {
 }
 
 @Composable
-fun SetupScreen(steps: List<SetupStep>, tracking: Boolean, onDone: () -> Unit) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle("Permissions", onBack = onDone)
-        steps.forEachIndexed { i, step ->
-            if (i > 0) Line()
-            Step(step, primary = i == 0 && step.done != true)
+fun SetupScreen(steps: List<SetupStep>, ticked: Set<String>, onTick: (String, Boolean) -> Unit, onDone: () -> Unit) {
+    Column(Modifier.fillMaxSize()) {
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            ScreenTitle("Permissions", onBack = onDone)
+            val next = steps.firstOrNull { !it.isDone(ticked) }
+            steps.forEachIndexed { i, step ->
+                if (i > 0) Line()
+                Step(step, primary = step == next, ticked, onTick)
+            }
         }
-        Column(Modifier.padding(ScreenPadding)) {
-            if (tracking) PrimaryButton("Done", onDone, Modifier.fillMaxWidth())
-        }
+        DoneBar(onDone)
     }
 }
 
+/** Always visible, so nobody is left wondering how to finish. */
 @Composable
-fun Step(step: SetupStep, primary: Boolean) {
+fun DoneBar(onDone: () -> Unit) {
+    PrimaryButton("Done", onDone, Modifier.fillMaxWidth().padding(horizontal = ScreenPadding, vertical = 12.dp))
+}
+
+private fun SetupStep.isDone(ticked: Set<String>) = done ?: (id in ticked)
+
+@Composable
+fun Step(step: SetupStep, primary: Boolean, ticked: Set<String> = emptySet(), onTick: (String, Boolean) -> Unit = { _, _ -> }) {
     val context = LocalContext.current
+    val done = step.isDone(ticked)
     Column(Modifier.padding(horizontal = ScreenPadding, vertical = 20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(step.title, Modifier.weight(1f), style = Type.section)
-                if (step.done == true) Icon(Icons.Filled.CheckCircle, contentDescription = "Done", tint = Signal.of(Level.CALM))
+                if (done) Icon(Icons.Filled.CheckCircle, contentDescription = "Done", tint = Signal.of(Level.CALM))
             }
             Muted(step.why)
         }
-        if (step.done != true) {
+        if (!done) {
             step.howTo.forEachIndexed { i, line ->
                 Row {
                     Text("${i + 1}", Modifier.width(24.dp), style = Type.number)
@@ -89,6 +99,10 @@ fun Step(step: SetupStep, primary: Boolean) {
             } else {
                 SecondaryButton(step.actionLabel, { step.action(context) })
             }
+        }
+        // The app can't check these, so the user says when they are finished.
+        if (step.done == null) {
+            TextButton({ onTick(step.id, !done) }) { Text(if (done) "Show steps again" else "I've done this", style = Type.label) }
         }
     }
 }

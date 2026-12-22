@@ -6,8 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
 import android.provider.Settings
 import com.reelcounter.app.core.Metric
 import com.reelcounter.app.core.Platform
@@ -16,6 +14,7 @@ import com.reelcounter.app.data.UsageAccess
 import com.reelcounter.app.service.AutoPause
 import com.reelcounter.app.service.CounterService
 import com.reelcounter.app.service.Haptics
+import com.reelcounter.app.service.OpenPausedActivity
 import com.reelcounter.app.service.ReelAccessibilityService
 import com.reelcounter.app.setup.Maker
 import com.reelcounter.app.setup.Phone
@@ -50,15 +49,22 @@ object Edition {
     fun testVibration(context: Context) = Haptics.test(context)
 
     /** Opens [app] after Feedbrake has gone, for apps that check the moment they start. */
-    fun openPaused(context: Context, app: Platform) {
-        val launch = context.packageManager.getLaunchIntentForPackage(app.id) ?: return
-        ReelAccessibilityService.pauseFor(app)
-        Handler(Looper.getMainLooper()).postDelayed({ context.startActivity(launch) }, 700)
-    }
+    fun openPaused(context: Context, app: Platform) = context.startActivity(OpenPausedActivity.intent(context, app))
+
+    fun addPausedShortcut(context: Context, app: Platform) = OpenPausedActivity.addShortcut(context, app)
+
+    fun state(context: Context): List<String> = listOf(
+        "Connected: ${ReelAccessibilityService.isRunning}",
+        "Listed as active by Android: ${AutoPause.isActive(context)}",
+        "Switch in settings: ${AutoPause.isSwitchedOn(context)}",
+        "Usage access: ${UsageAccess.hasAccess(context)}",
+        "Can turn itself on: ${AutoPause.canSwitchOn(context)}",
+    )
 
     /** Optional extras that let Feedbrake come back after it turned itself off. */
     fun pauseSteps(context: Context): List<SetupStep> = listOf(
         SetupStep(
+            id = "usage",
             title = "Notice when the app is closed",
             why = "Usage access tells Feedbrake which app is open. Without it, the reminder shows straight away.",
             howTo = listOf("Tap the button. If you see a list, choose Feedbrake.", "Turn on Permit usage access."),
@@ -73,6 +79,7 @@ object Edition {
             done = UsageAccess.hasAccess(context),
         ),
         SetupStep(
+            id = "grant",
             title = "Turn on again by itself",
             why = "Android only allows this if you permit it once from a computer. Without it, you get a reminder to tap.",
             howTo = listOf(
@@ -96,6 +103,7 @@ object Edition {
         // First, because phones that close background apps also switch the permission straight back off.
         Phone.keepRunningStep(context, APP_NAME),
         SetupStep(
+            id = "accessibility",
             title = "Turn on Feedbrake",
             why = "This is the only permission Feedbrake needs to count.",
             howTo = when (Phone.maker) {
@@ -103,7 +111,7 @@ object Edition {
                     "Tap the button. If you land on the main Settings page, go to Shortcuts & accessibility > Accessibility.",
                     "Find Feedbrake in the list and open it.",
                     "Turn on the top switch, the one named Feedbrake (not the shortcut), then tap Allow.",
-                    "If the switch turns itself off again, finish the step above first, then try once more.",
+                    "Go back to the home screen and open a short video. If the counter works, you're done, even if the switch looks off.",
                 )
                 Maker.SAMSUNG -> listOf(
                     "Tap the button, then Installed apps.",
@@ -124,12 +132,14 @@ object Edition {
             actionLabel = "Open accessibility settings",
             action = { Phone.open(it, accessibilityIntent(it)) },
             done = isTracking(context),
-            note = "Using Android's Advanced Protection? It blocks this permission on newer versions. Use Feedbrake Lite instead.",
+            note = if (Phone.maker == Maker.VIVO) {
+                "OriginOS can show the switch as off a few seconds later, while Settings is open. Feedbrake comes back when you leave Settings."
+            } else "Using Android's Advanced Protection? It blocks this permission on newer versions. Use Feedbrake Lite instead.",
         ),
         Phone.restrictedSettingsStep(context, "accessibility", APP_NAME, sinceSdk = 33),
     )
 
-    private fun accessibilityIntent(context: Context): Intent {
+    fun accessibilityIntent(context: Context): Intent {
         // These extras highlight Feedbrake's row on phones that keep the standard settings app.
         val key = AutoPause.component(context).flattenToString()
         return Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)

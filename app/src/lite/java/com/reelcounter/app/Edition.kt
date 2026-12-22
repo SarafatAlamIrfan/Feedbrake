@@ -49,10 +49,15 @@ object Edition {
     // Lite has no accessibility service, so there is nothing to turn off for other apps.
     fun openPaused(context: Context, app: Platform) = Unit
 
+    fun addPausedShortcut(context: Context, app: Platform) = Unit
+
+    fun state(context: Context): List<String> = listOf("Usage access: ${UsageAccess.hasAccess(context)}")
+
     fun pauseSteps(context: Context): List<SetupStep> = emptyList()
 
     fun setupSteps(context: Context): List<SetupStep> = listOfNotNull(
         SetupStep(
+            id = "usage",
             title = "Allow usage access",
             why = "This is the only special permission Feedbrake Lite needs.",
             howTo = if (Phone.maker == Maker.VIVO) {

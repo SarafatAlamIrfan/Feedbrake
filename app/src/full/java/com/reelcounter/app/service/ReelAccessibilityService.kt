@@ -18,6 +18,7 @@ import com.reelcounter.app.core.Scroll
 import com.reelcounter.app.core.SwipeTracker
 import com.reelcounter.app.data.AtLimit
 import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.ProblemLog
 import com.reelcounter.app.data.Settings
 import com.reelcounter.app.overlay.BrakeOverlay
 import com.reelcounter.app.overlay.PillOverlay
@@ -41,7 +42,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private lateinit var notifier: CounterNotifier
 
     private val main = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val swipes = SwipeTracker()
 
     private class Session(val platform: Platform, var confirmedById: Boolean) {
@@ -57,6 +58,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private var gesturePlatform: Platform? = null
     private var viewerCheckQueued = false
     private var pausing = false
+    private var turnedOffByUs = false
 
     override fun onServiceConnected() {
         store = FeedbrakeStore.get(this)
@@ -64,7 +66,12 @@ class ReelAccessibilityService : AccessibilityService() {
         brake = BrakeOverlay(this, store, onLeave = ::leaveFeed)
         notifier = CounterNotifier(this)
         running = this
+        pausing = false
+        turnedOffByUs = false
+        // Android may reuse this object after disconnecting it, and by then the old scope is gone.
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         notifier.clearOffReminder()
+        ProblemLog.add(this, "connected")
         scope.launch { store.settings.collect { onSettingsChanged(it) } }
     }
 
@@ -104,15 +111,37 @@ class ReelAccessibilityService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         scope.cancel()
         running = null
-        if (!pausing) CounterService.stop(this)
+        ProblemLog.add(this, if (turnedOffByUs) "off, by Feedbrake" else "off, by the phone or in settings")
+        when {
+            pausing -> Unit
+            turnedOffByUs -> CounterService.stop(this)
+            // Some phones only suspend the service for a moment, for example while Settings is open.
+            else -> CounterService.waitForReturn(this)
+        }
+    }
+
+    private fun switchOff() {
+        turnedOffByUs = true
+        // Normally this object is disconnected long before this runs, which cancels it. Queued
+        // first, so that an immediate disconnect cancels it too.
+        main.postDelayed({
+            ProblemLog.add(this, "switching off did not work")
+            pausing = false
+            turnedOffByUs = false
+            CounterService.start(this)
+            notifier.showCouldNotTurnOff()
+        }, SWITCH_OFF_MS)
+        disableSelf()
     }
 
     /** Really switches the service off, then leaves [CounterService] to watch for the app closing. */
-    private fun pauseFor(app: Platform) {
+    private fun pauseFor(app: Platform, openedByUs: Boolean = false) {
         if (pausing) return
         pausing = true
+        ProblemLog.add(this, "a chosen app opened")
         val watching = CounterService.pauseFor(this, app)
-        disableSelf()
+        switchOff()
+        if (!openedByUs) notifier.showReopen(app)
         if (!watching) notifier.showOffReminder(app.displayName)
     }
 
@@ -130,7 +159,9 @@ class ReelAccessibilityService : AccessibilityService() {
         val packages = platforms.flatMap { it.packageNames }
         val info = serviceInfo ?: return
         // An empty list would mean "every app", so fall back to our own package.
-        info.packageNames = packages.ifEmpty { listOf(packageName) }.toTypedArray()
+        val wanted = packages.ifEmpty { listOf(packageName) }
+        if (info.packageNames?.toSet() == wanted.toSet()) return
+        info.packageNames = wanted.toTypedArray()
         serviceInfo = info
     }
 
@@ -300,6 +331,7 @@ class ReelAccessibilityService : AccessibilityService() {
         (0 until childCount.coerceAtMost(12)).mapNotNull { getChild(it)?.box() }
 
     companion object {
+        private const val SWITCH_OFF_MS = 2_500L
         private const val SETTLE_MS = 260L
         private const val VIEWER_CHECK_MS = 600L
         private const val TICK_MS = 1_000L
@@ -318,13 +350,13 @@ class ReelAccessibilityService : AccessibilityService() {
          */
         fun turnOff() {
             val service = running ?: return
-            service.disableSelf()
+            service.switchOff()
             service.notifier.showOffReminder()
         }
 
         /** Turns off for [app] before it is even opened, so it never sees the service. */
         fun pauseFor(app: Platform) {
-            running?.pauseFor(app)
+            running?.pauseFor(app, openedByUs = true)
         }
     }
 }

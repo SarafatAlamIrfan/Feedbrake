@@ -2,4 +2,5 @@
     <style name="Theme.Feedbrake" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/window_background</item>
     </style>
+    <style name="Theme.Feedbrake.Invisible" parent="android:Theme.Translucent.NoTitleBar" />
 </resources>

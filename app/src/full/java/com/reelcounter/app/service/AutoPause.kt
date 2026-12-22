@@ -1,10 +1,12 @@
 package com.reelcounter.app.service
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.provider.Settings
+import android.view.accessibility.AccessibilityManager
 
 /** Switching the accessibility service on again after it was turned off for another app. */
 object AutoPause {
@@ -16,6 +18,11 @@ object AutoPause {
 
     fun isSwitchedOn(context: Context): Boolean =
         enabledServices(context).any { ComponentName.unflattenFromString(it) == component(context) }
+
+    /** What other apps see: whether Android lists the service as active right now. */
+    fun isActive(context: Context): Boolean = context.getSystemService(AccessibilityManager::class.java)
+        .getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+        .any { it.resolveInfo?.serviceInfo?.run { packageName == context.packageName } == true }
 
     /** Adds Feedbrake to the enabled services and leaves everyone else's alone. */
     fun switchOn(context: Context): Boolean {

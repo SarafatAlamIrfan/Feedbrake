@@ -12,6 +12,7 @@ import androidx.core.app.ServiceCompat
 import com.reelcounter.app.core.Platform
 import com.reelcounter.app.core.ReturnWatch
 import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.ProblemLog
 import com.reelcounter.app.data.UsageAccess
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +59,8 @@ class CounterService : Service() {
         when (intent?.action) {
             ACTION_TURN_OFF -> ReelAccessibilityService.turnOff()
             ACTION_PAUSE -> store.settings.value.pauseApp(intent.getStringExtra(EXTRA_PACKAGE).orEmpty())?.let(::waitForClose)
+            ACTION_WAIT -> waitForReturn()
+            ACTION_TURN_ON -> turnOn()
             // Sent when the accessibility service is connected again.
             else -> stopWaiting()
         }
@@ -97,6 +100,29 @@ class CounterService : Service() {
         }
     }
 
+    /** The phone disconnected Feedbrake. It often comes back alone, so only speak up if it doesn't. */
+    private fun waitForReturn() {
+        watch?.cancel()
+        watch = scope.launch {
+            val back = withTimeoutOrNull(RETURN_MS) {
+                while (!ReelAccessibilityService.isRunning) delay(500)
+                true
+            } == true
+            watch = null
+            if (!back) {
+                ProblemLog.add(this@CounterService, "still off after ${RETURN_MS / 1000} s, settings switch on: ${AutoPause.isSwitchedOn(this@CounterService)}")
+                notifier.showOffReminder()
+                stopSelf()
+            }
+        }
+    }
+
+    /** From the reminder, when Feedbrake is allowed to do this itself. */
+    private fun turnOn() {
+        AutoPause.switchOn(this)
+        waitForReturn()
+    }
+
     private fun stopWaiting() {
         if (watch == null) return
         watch?.cancel()
@@ -114,10 +140,13 @@ class CounterService : Service() {
     companion object {
         const val ACTION_TURN_OFF = "com.reelcounter.app.TURN_OFF"
         private const val ACTION_PAUSE = "com.reelcounter.app.PAUSE"
+        const val ACTION_TURN_ON = "com.reelcounter.app.TURN_ON"
+        private const val ACTION_WAIT = "com.reelcounter.app.WAIT"
         private const val EXTRA_PACKAGE = "package"
         private const val CHECK_MS = 1_500L
         private const val GRACE_MS = 15_000L
         private const val CONNECT_MS = 10_000L
+        private const val RETURN_MS = 45_000L
 
         fun start(context: Context) {
             launch(context, Intent(context, CounterService::class.java))
@@ -126,6 +155,12 @@ class CounterService : Service() {
         /** False when nothing can watch for [app] closing, so the caller should leave a reminder. */
         fun pauseFor(context: Context, app: Platform): Boolean = UsageAccess.hasAccess(context) &&
             launch(context, Intent(context, CounterService::class.java).setAction(ACTION_PAUSE).putExtra(EXTRA_PACKAGE, app.id))
+
+        /** Only possible while this service is already running, which it is when the counter is shown. */
+        fun waitForReturn(context: Context) {
+            val waiting = launch(context, Intent(context, CounterService::class.java).setAction(ACTION_WAIT))
+            if (!waiting) CounterNotifier(context).showOffReminder()
+        }
 
         private fun launch(context: Context, intent: Intent): Boolean {
             return try {

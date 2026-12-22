@@ -69,9 +69,9 @@ fun PauseAppsScreen(settings: Settings, onAdd: (Platform) -> Unit, onRemove: (Pl
             value = Edition.pauseSteps(context)
         }
     }
-    AppPicker("Turn off for apps", settings.pauseApps, onAdd, onRemove, onBack, onOpen = { Edition.openPaused(context, it) }) {
+    AppPicker("Turn off for apps", settings.pauseApps, onAdd, onRemove, onBack, onOpen = { Edition.openPaused(context, it) }, onShortcut = { Edition.addPausedShortcut(context, it) }) {
         Muted(
-            "Feedbrake turns off when you open an app you tick here. If the app still shows a warning, open it with the Open button, which turns Feedbrake off first.",
+            "Feedbrake turns off when you open an app you tick here. Many apps check before Feedbrake is gone and still show their warning. For those, add a shortcut to your home screen and use it instead of the normal icon: it turns Feedbrake off first.",
             Modifier.padding(horizontal = ScreenPadding),
         )
         if (settings.pauseApps.isNotEmpty() && steps.any { it.done != true }) {
@@ -90,6 +90,7 @@ private fun AppPicker(
     onRemove: (Platform) -> Unit,
     onBack: () -> Unit,
     onOpen: ((Platform) -> Unit)? = null,
+    onShortcut: (Platform) -> Unit = {},
     intro: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
@@ -103,7 +104,7 @@ private fun AppPicker(
 
     Column(Modifier.fillMaxSize()) {
         ScreenTitle(title, onBack)
-        LazyColumn(Modifier.fillMaxSize()) {
+        LazyColumn(Modifier.weight(1f)) {
             item(key = "intro") { Column { intro() } }
             item(key = "search") {
                 OutlinedTextField(
@@ -131,10 +132,16 @@ private fun AppPicker(
                     Image(item.icon, contentDescription = null, Modifier.size(40.dp))
                     Spacer(Modifier.width(16.dp))
                     Text(item.app.displayName, Modifier.weight(1f), style = Type.body)
-                    if (added && onOpen != null) TextButton(onClick = { onOpen(item.app) }) { Text("Open", style = Type.label) }
                     Checkbox(added, onCheckedChange = null)
+                }
+                if (added && onOpen != null) {
+                    Row(Modifier.padding(start = ScreenPadding + 44.dp)) {
+                        TextButton(onClick = { onShortcut(item.app) }) { Text("Add shortcut", style = Type.label) }
+                        TextButton(onClick = { onOpen(item.app) }) { Text("Open now", style = Type.label) }
+                    }
                 }
             }
         }
+        DoneBar(onBack)
     }
 }

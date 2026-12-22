@@ -4,6 +4,7 @@ import android.content.Context
 
 /** One thing the user has to do in Android settings, in words that match what they will see there. */
 data class SetupStep(
+    val id: String,
     val title: String,
     val why: String,
     val howTo: List<String>,

@@ -22,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.ProblemLog
 import com.reelcounter.app.data.ThemeMode
 import com.reelcounter.app.setup.SetupStep
 import com.reelcounter.app.ui.AppActions
@@ -75,7 +76,7 @@ class MainActivity : ComponentActivity() {
                     status = status,
                     setupSteps = steps,
                     version = version,
-                    actions = AppActions(::requestNotifications, ::turnOff, ::exportHistory),
+                    actions = AppActions(::requestNotifications, ::turnOff, ::exportHistory) { shareReport(version) },
                     go = { screen = it },
                 )
             }
@@ -149,6 +150,14 @@ class MainActivity : ComponentActivity() {
             .putExtra(Intent.EXTRA_SUBJECT, "Feedbrake history")
             .putExtra(Intent.EXTRA_TEXT, store.exportCsv())
         startActivity(Intent.createChooser(send, "Export history"))
+    }
+
+    private fun shareReport(version: String) {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/plain")
+            .putExtra(Intent.EXTRA_SUBJECT, "${Edition.APP_NAME} problem report")
+            .putExtra(Intent.EXTRA_TEXT, ProblemLog.report(this, version, Edition.state(this)))
+        startActivity(Intent.createChooser(send, "Share problem report"))
     }
 
     companion object {

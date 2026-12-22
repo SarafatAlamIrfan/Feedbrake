@@ -94,7 +94,7 @@ class FeedbrakeStoreTest {
     }
 
     @Test fun `settings survive a restart and deleting history`() {
-        store.update { it.copy(reelLimit = 20, atLimit = AtLimit.NOTIFY, platforms = setOf(TIKTOK)) }
+        store.update { it.copy(reelLimit = 20, atLimit = AtLimit.NOTIFY, stepsDone = setOf("background"), platforms = setOf(TIKTOK)) }
         store.addReels(TIKTOK, 3)
         store.clearHistory()
         assertEquals("date,app,videos,minutes\n", store.exportCsv())

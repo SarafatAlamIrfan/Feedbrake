@@ -53,6 +53,7 @@ class AppActions(
     val requestNotifications: () -> Unit,
     val turnOff: () -> Unit,
     val export: () -> Unit,
+    val shareReport: () -> Unit,
 )
 
 @Composable
@@ -118,6 +119,7 @@ fun AppUi(
                         onTestVibration = { Edition.testVibration(context) },
                         onPreviewVibration = { Edition.previewVibration(context) },
                         onExport = actions.export,
+                        onShareReport = actions.shareReport,
                         onClear = store::clearHistory,
                     )
                 }
@@ -128,7 +130,12 @@ fun AppUi(
                     },
                     onSkip = { go(Screen.TODAY) },
                 )
-                Screen.SETUP -> SetupScreen(setupSteps, status == TrackingStatus.ON, onDone = { go(Screen.TODAY) })
+                Screen.SETUP -> SetupScreen(
+                    steps = setupSteps,
+                    ticked = settings.stepsDone,
+                    onTick = { id, done -> store.update { it.copy(stepsDone = if (done) it.stepsDone + id else it.stepsDone - id) } },
+                    onDone = { go(Screen.TODAY) },
+                )
                 Screen.ADD_APPS -> AddAppsScreen(
                     settings = settings,
                     onAdd = { app -> store.update { it.withApp(app) } },

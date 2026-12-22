@@ -49,6 +49,7 @@ fun SettingsScreen(
     onPreviewVibration: () -> Unit,
     onTestVibration: () -> Unit,
     onExport: () -> Unit,
+    onShareReport: () -> Unit,
     onClear: () -> Unit,
 ) {
     var confirmClear by remember { mutableStateOf(false) }
@@ -119,6 +120,8 @@ fun SettingsScreen(
             LinkRow("Turn off for certain apps", if (n == 0) "For apps that refuse to open while Feedbrake is on" else "$n chosen", onPauseApps)
         }
         LinkRow("Another app shows a warning", "Why it happens and what to do", onOpenWarnings)
+
+        LinkRow("Share a problem report", "When tracking stopped and why, without app names or counts", onShareReport)
 
         SectionTitle("Your data")
         LinkRow("Export", "Share your history as a CSV table", onExport)

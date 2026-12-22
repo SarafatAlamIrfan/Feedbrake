@@ -7,8 +7,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.core.app.NotificationCompat
+import com.reelcounter.app.Edition
 import com.reelcounter.app.MainActivity
 import com.reelcounter.app.R
+import com.reelcounter.app.core.Platform
 
 /** Optional notifications. Android drops them silently if the user has not allowed notifications. */
 class CounterNotifier(private val context: Context) {
@@ -20,6 +22,12 @@ class CounterNotifier(private val context: Context) {
         )
         manager.createNotificationChannel(
             NotificationChannel(LIMIT, "Limit reached", NotificationManager.IMPORTANCE_HIGH),
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(OFF, "Feedbrake is off", NotificationManager.IMPORTANCE_DEFAULT).apply { setSound(null, null) },
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(REOPEN, "Open an app again", NotificationManager.IMPORTANCE_HIGH).apply { setSound(null, null) },
         )
     }
 
@@ -40,17 +48,61 @@ class CounterNotifier(private val context: Context) {
 
     fun updateCounter(count: Int, limit: Int) = manager.notify(COUNTER_ID, counter(count, limit))
 
-    /** Left behind after turning tracking off, so turning it on again is one tap away. */
-    fun showOffReminder(forApp: String? = null) = manager.notify(
+    /** Shown whenever Feedbrake is off, however that happened. Disappears once it is on again. */
+    fun showOffReminder(forApp: String? = null) {
+        val direct = AutoPause.canSwitchOn(context)
+        val tap = if (direct) {
+            PendingIntent.getForegroundService(
+                context, 3,
+                Intent(context, CounterService::class.java).setAction(CounterService.ACTION_TURN_ON),
+                PendingIntent.FLAG_IMMUTABLE,
+            )
+        } else {
+            PendingIntent.getActivity(
+                context, 4,
+                Edition.accessibilityIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+        }
+        manager.notify(
+            OFF_ID,
+            base(OFF)
+                .setContentTitle(if (forApp == null) "Feedbrake is off" else "Feedbrake is off for $forApp")
+                .setContentText(if (direct) "Tap to turn it on again" else "Tap to open the switch and turn it on again")
+                .setContentIntent(tap)
+                .addAction(0, "Turn on", tap)
+                .setOnlyAlertOnce(true)
+                .build(),
+        )
+    }
+
+    /** For a chosen app that looked for accessibility services before Feedbrake was gone. */
+    fun showReopen(app: Platform) = manager.notify(
+        REOPEN_ID,
+        base(REOPEN)
+            .setContentTitle("Feedbrake is off now")
+            .setContentText("If ${app.displayName} showed a warning, tap to open it again")
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context, 5, OpenPausedActivity.intent(context, app),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
+            .setAutoCancel(true)
+            .setTimeoutAfter(30_000)
+            .build(),
+    )
+
+    fun showCouldNotTurnOff() = manager.notify(
         OFF_ID,
-        base(COUNTER)
-            .setContentTitle(if (forApp == null) "Feedbrake is off" else "Feedbrake is off for $forApp")
-            .setContentText("Tap to turn it on again")
+        base(OFF)
+            .setContentTitle("Feedbrake couldn't turn itself off")
+            .setContentText("Tap to turn it off in accessibility settings")
             .setAutoCancel(true)
             .setContentIntent(
                 PendingIntent.getActivity(
-                    context, 3,
-                    Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_SETUP, true),
+                    context, 4,
+                    Edition.accessibilityIntent(context).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 ),
             )
@@ -93,5 +145,8 @@ class CounterNotifier(private val context: Context) {
         private const val LIMIT = "limit_reached"
         private const val LIMIT_ID = 2
         private const val OFF_ID = 3
+        private const val REOPEN_ID = 4
+        private const val OFF = "turned_off"
+        private const val REOPEN = "reopen"
     }
 }

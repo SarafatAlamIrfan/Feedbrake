@@ -25,6 +25,8 @@ data class Settings(
     /** Feedbrake turns itself off while one of these is open. */
     val pauseApps: List<Platform> = emptyList(),
     val setupSeen: Boolean = false,
+    /** Ids of setup steps only the user can judge, ticked by hand. */
+    val stepsDone: Set<String> = emptySet(),
 ) {
     /** Everything the user can switch on or off. */
     val apps: List<Platform> get() = Platform.builtIn + customApps

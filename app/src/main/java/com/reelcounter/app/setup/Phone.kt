@@ -67,6 +67,7 @@ object Phone {
     fun restrictedSettingsStep(context: Context, switchName: String, appName: String, sinceSdk: Int): SetupStep? {
         if (Build.VERSION.SDK_INT < sinceSdk || installedFromPlay(context)) return null
         return SetupStep(
+            id = "restricted",
             title = "If Android says \"Restricted setting\"",
             why = "Android blocks $switchName for apps installed from a file until you allow it yourself.",
             howTo = listOf(
@@ -117,6 +118,7 @@ object Phone {
         val unrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName)
         return SetupStep(
+            id = "background",
             title = "Let it run in the background",
             why = "${maker.osName} closes background apps, and that switches tracking off without telling you.",
             howTo = howTo,

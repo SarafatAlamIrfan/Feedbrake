@@ -90,6 +90,7 @@ class FeedbrakeStore internal constructor(
             putString("at_limit", s.atLimit.name)
             putBoolean("haptics", s.haptics)
             putBoolean("setup_seen", s.setupSeen)
+            putString("steps_done", s.stepsDone.joinToString(","))
         }.apply()
         _settings.value = s
     }
@@ -167,6 +168,7 @@ class FeedbrakeStore internal constructor(
             haptics = prefs.getBoolean("haptics", d.haptics),
             pauseApps = readApps(PAUSE_APPS),
             setupSeen = prefs.getBoolean("setup_seen", d.setupSeen),
+            stepsDone = prefs.getString("steps_done", null).orEmpty().split(",").filter { it.isNotEmpty() }.toSet(),
         )
     }
 
