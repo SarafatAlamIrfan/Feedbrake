@@ -4,6 +4,9 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+// Release signing comes from the environment (see scripts/create-signing-key.sh), never from git.
+val keystorePath: String? = System.getenv("FEEDBRAKE_KEYSTORE")
+
 android {
     namespace = "com.reelcounter.app"
     compileSdk = 34
@@ -12,22 +15,36 @@ android {
         applicationId = "com.reelcounter.app"
         minSdk = 28
         targetSdk = 34
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "2.0.0"
+    }
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
+    flavorDimensions += "edition"
+    productFlavors {
+        // Counts every video. Needs the accessibility permission.
+        create("full") { dimension = "edition" }
+        // Measures time per app. Contains no accessibility service, for people whose bank objects.
+        create("lite") {
+            dimension = "edition"
+            applicationIdSuffix = ".lite"
+        }
+    }
+
+    signingConfigs {
+        if (keystorePath != null) {
+            create("release") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("FEEDBRAKE_KEYSTORE_PASSWORD")
+                keyAlias = "feedbrake"
+                keyPassword = System.getenv("FEEDBRAKE_KEYSTORE_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -38,6 +55,7 @@ android {
 
     kotlinOptions {
         jvmTarget = "17"
+        freeCompilerArgs += "-opt-in=androidx.compose.material3.ExperimentalMaterial3Api"
     }
 
     buildFeatures {
@@ -45,7 +63,6 @@ android {
     }
 
     lint {
-        abortOnError = false
         checkReleaseBuilds = false
     }
 }
@@ -53,23 +70,16 @@ android {
 dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation("androidx.savedstate:savedstate:1.2.1")
+    implementation(libs.androidx.savedstate)
     implementation(libs.androidx.activity.compose)
 
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation(libs.androidx.compose.ui.graphics)
-    implementation(libs.androidx.compose.ui.tooling.preview)
     implementation(libs.androidx.compose.material3)
-    implementation(libs.androidx.compose.animation)
 
-    // Jetpack Glance (Home Screen Widgets)
     implementation(libs.androidx.glance.appwidget)
-    implementation(libs.androidx.glance.material3)
-
-    // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
-    debugImplementation(libs.androidx.compose.ui.tooling)
+    testImplementation(libs.junit)
 }

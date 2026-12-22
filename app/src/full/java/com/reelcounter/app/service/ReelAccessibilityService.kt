@@ -1,0 +1,322 @@
+package com.reelcounter.app.service
+
+import android.accessibilityservice.AccessibilityService
+import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Rect
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
+import com.reelcounter.app.core.Box
+import com.reelcounter.app.core.BrakePolicy
+import com.reelcounter.app.core.PageSnap
+import com.reelcounter.app.core.Platform
+import com.reelcounter.app.core.Scroll
+import com.reelcounter.app.core.SwipeTracker
+import com.reelcounter.app.data.AtLimit
+import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.LiveCounter
+import com.reelcounter.app.data.Settings
+import com.reelcounter.app.overlay.BrakeOverlay
+import com.reelcounter.app.overlay.PillOverlay
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Counts short videos and shows the live counter.
+ *
+ * Privacy: Android only delivers events from the apps the user switched on (see [limitToChosenApps]).
+ * Only list positions and sizes are read, never text. The counter is drawn as an accessibility
+ * overlay, which is why the app needs no "display over other apps" permission.
+ */
+class ReelAccessibilityService : AccessibilityService() {
+    private lateinit var store: FeedbrakeStore
+    private lateinit var pill: PillOverlay
+    private lateinit var brake: BrakeOverlay
+    private lateinit var notifier: CounterNotifier
+
+    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val swipes = SwipeTracker()
+
+    private class Session(val platform: Platform, var confirmedById: Boolean) {
+        val startedAt = SystemClock.elapsedRealtime()
+        var lastSwipeAt = startedAt
+        var lastTickAt = startedAt
+        var unsavedMillis = 0L
+        var missedChecks = 0
+    }
+
+    private var session: Session? = null
+    private var gestureList: AccessibilityNodeInfo? = null
+    private var gesturePlatform: Platform? = null
+    private var viewerCheckQueued = false
+
+    override fun onServiceConnected() {
+        store = FeedbrakeStore.get(this)
+        pill = PillOverlay(this, store, onLeave = ::leaveFeed)
+        brake = BrakeOverlay(this, store, onLeave = ::leaveFeed)
+        notifier = CounterNotifier(this)
+        running = this
+        scope.launch { store.settings.collect { onSettingsChanged(it) } }
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (running !== this) return
+        val platform = event.packageName?.let { Platform.fromPackage(it.toString()) } ?: return
+        if (platform !in store.settings.value.platforms) return
+        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) onScrolled(event, platform) else queueViewerCheck()
+    }
+
+    override fun onInterrupt() = Unit
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        shutDown()
+        return super.onUnbind(intent)
+    }
+
+    override fun onDestroy() {
+        shutDown()
+        super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (running === this) pill.reposition()
+    }
+
+    private fun shutDown() {
+        if (running !== this) return
+        endSession()
+        main.removeCallbacksAndMessages(null)
+        scope.cancel()
+        running = null
+    }
+
+    // --- Settings -------------------------------------------------------------------------------
+
+    private fun onSettingsChanged(settings: Settings) {
+        limitToChosenApps(settings.platforms)
+        val s = session ?: return
+        if (s.platform !in settings.platforms) endSession() else showCounter(s, settings)
+    }
+
+    /** Android then never sends this service anything from banking, chat or other apps. */
+    private fun limitToChosenApps(platforms: Set<Platform>) {
+        val packages = platforms.flatMap { it.packageNames }
+        val info = serviceInfo ?: return
+        // An empty list would mean "every app", so fall back to our own package.
+        info.packageNames = packages.ifEmpty { listOf(packageName) }.toTypedArray()
+        serviceInfo = info
+    }
+
+    // --- Counting -------------------------------------------------------------------------------
+
+    private fun onScrolled(event: AccessibilityEvent, platform: Platform) {
+        val list = event.source ?: return
+        val box = list.box()
+        val metrics = resources.displayMetrics
+        if (!PageSnap.isFeedSized(box, metrics.widthPixels, metrics.heightPixels)) return
+
+        // Close the previous app's session first, or ending it later would wipe this gesture.
+        if (session != null && session?.platform != platform) endSession()
+        if (gestureList != null && gestureList != list) swipes.discardGesture()
+        gestureList = list
+        gesturePlatform = platform
+        swipes.onScroll(Scroll(event.fromIndex, event.toIndex, event.scrollDeltaX, event.scrollDeltaY))
+        main.removeCallbacks(settleGesture)
+        main.postDelayed(settleGesture, SETTLE_MS)
+    }
+
+    private val settleGesture = Runnable {
+        val list = gestureList ?: return@Runnable
+        val platform = gesturePlatform ?: return@Runnable
+        gestureList = null
+        gesturePlatform = null
+
+        val byId = isViewerOpen(platform)
+        val isShortVideoFeed = list.refresh() &&
+            (PageSnap.isResting(list.box(), list.childBoxes()) ?: byId)
+        if (!isShortVideoFeed) {
+            swipes.discardGesture()
+            return@Runnable
+        }
+        val s = startSession(platform, byId)
+        val newVideos = swipes.settle(list.box().height)
+        s.lastSwipeAt = SystemClock.elapsedRealtime()
+        if (newVideos > 0) onNewVideos(s, newVideos)
+    }
+
+    private fun onNewVideos(s: Session, count: Int) {
+        store.addReels(s.platform, count)
+        val settings = store.settings.value
+        if (settings.haptics) tick()
+        showCounter(s, settings)
+        checkLimit(s)
+    }
+
+    /** Runs on every new video and on entering a feed, so leaving and coming back is no way round it. */
+    private fun checkLimit(s: Session) {
+        val settings = store.settings.value
+        val total = store.today.value.totalReels
+        if (!BrakePolicy.shouldBrake(total, settings.reelLimit, store.allowedUntil)) return
+        when (settings.atLimit) {
+            AtLimit.BRAKE -> brake.show(s.platform)
+            AtLimit.NOTIFY -> {
+                notifier.limitReached(total)
+                store.allowUntil(total + BrakeOverlay.EXTRA_REELS)
+            }
+            AtLimit.NOTHING -> Unit
+        }
+    }
+
+    // --- Sessions -------------------------------------------------------------------------------
+
+    private fun startSession(platform: Platform, byId: Boolean): Session {
+        session?.let { s ->
+            if (s.platform == platform) {
+                s.confirmedById = s.confirmedById || byId
+                return s
+            }
+            endSession()
+        }
+        val s = Session(platform, byId)
+        session = s
+        store.refreshDay()
+        showCounter(s, store.settings.value)
+        main.postDelayed(sessionTick, TICK_MS)
+        checkLimit(s)
+        return s
+    }
+
+    private fun endSession() {
+        val s = session ?: return
+        session = null
+        main.removeCallbacks(sessionTick)
+        main.removeCallbacks(settleGesture)
+        saveTime(s)
+        gestureList = null
+        swipes.reset()
+        pill.hide()
+        brake.hide()
+        notifier.clearCounter()
+    }
+
+    private val sessionTick = object : Runnable {
+        override fun run() {
+            val s = session ?: return
+            val now = SystemClock.elapsedRealtime()
+            val elapsed = now - s.lastTickAt
+            s.lastTickAt = now
+
+            if (isStillWatching(s, now)) {
+                s.missedChecks = 0
+                s.unsavedMillis += elapsed.coerceAtMost(MAX_TICK_GAP_MS)
+                if (s.unsavedMillis >= SAVE_EVERY_MS) saveTime(s)
+            } else if (++s.missedChecks >= 2) {
+                endSession()
+                return
+            }
+            main.postDelayed(this, TICK_MS)
+        }
+    }
+
+    private fun isStillWatching(s: Session, now: Long): Boolean {
+        if (!getSystemService(PowerManager::class.java).isInteractive) return false
+        val front = rootInActiveWindow?.packageName?.toString() ?: return false
+        if (Platform.fromPackage(front) != s.platform) return false
+        return if (s.confirmedById) isViewerOpen(s.platform) else now - s.lastSwipeAt < IDLE_LIMIT_MS
+    }
+
+    private fun saveTime(s: Session) {
+        if (s.unsavedMillis > 0) store.addTime(s.platform, s.unsavedMillis)
+        s.unsavedMillis = 0
+    }
+
+    /** Content changes arrive many times a second, so look at the screen at most every 600 ms. */
+    private fun queueViewerCheck() {
+        if (viewerCheckQueued || session != null) return
+        viewerCheckQueued = true
+        main.postDelayed({
+            viewerCheckQueued = false
+            val front = rootInActiveWindow?.packageName?.toString()
+            val platform = front?.let(Platform::fromPackage)
+            if (platform != null && platform in store.settings.value.platforms && isViewerOpen(platform)) {
+                startSession(platform, byId = true)
+            }
+        }, VIEWER_CHECK_MS)
+    }
+
+    private fun isViewerOpen(platform: Platform): Boolean {
+        val root = rootInActiveWindow ?: return false
+        val pkg = root.packageName?.toString() ?: return false
+        if (pkg !in platform.packageNames) return false
+        return platform.viewerIds.any { id ->
+            root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").any { it.isVisibleToUser }
+        }
+    }
+
+    // --- Output ---------------------------------------------------------------------------------
+
+    private fun showCounter(s: Session, settings: Settings) {
+        if (settings.liveCounter == LiveCounter.PILL) pill.show(s.platform) else pill.hide()
+        if (settings.liveCounter == LiveCounter.NOTIFICATION) {
+            notifier.showCounter(store.today.value.totalReels, settings.reelLimit)
+        } else {
+            notifier.clearCounter()
+        }
+    }
+
+    private fun leaveFeed() {
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        endSession()
+    }
+
+    @Suppress("DEPRECATION") // VibratorManager only exists from Android 12.
+    private fun tick() {
+        val vibrator = getSystemService(Vibrator::class.java) ?: return
+        val effect = if (Build.VERSION.SDK_INT >= 29) {
+            VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+        } else {
+            VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
+        }
+        vibrator.vibrate(effect)
+    }
+
+    private fun AccessibilityNodeInfo.box(): Box {
+        val r = Rect()
+        getBoundsInScreen(r)
+        return Box(r.left, r.top, r.right, r.bottom)
+    }
+
+    private fun AccessibilityNodeInfo.childBoxes(): List<Box> =
+        (0 until childCount.coerceAtMost(12)).mapNotNull { getChild(it)?.box() }
+
+    companion object {
+        private const val SETTLE_MS = 260L
+        private const val VIEWER_CHECK_MS = 600L
+        private const val TICK_MS = 1_000L
+        private const val MAX_TICK_GAP_MS = 3_000L
+        private const val SAVE_EVERY_MS = 10_000L
+        private const val IDLE_LIMIT_MS = 120_000L
+
+        /** Set only while Android has the service connected. */
+        @Volatile private var running: ReelAccessibilityService? = null
+
+        val isRunning: Boolean get() = running != null
+
+        /** Turns the permission itself off, exactly as the switch in Android settings does. */
+        fun turnOff() {
+            running?.disableSelf()
+        }
+    }
+}
