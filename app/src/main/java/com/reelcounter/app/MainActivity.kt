@@ -1,155 +1,138 @@
 package com.reelcounter.app
 
-import android.content.ComponentName
-import android.content.Context
+import android.Manifest
 import android.content.Intent
-import android.net.Uri
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.text.TextUtils
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
-import com.reelcounter.app.data.model.Platform
-import com.reelcounter.app.data.repository.DisplayMode
-import com.reelcounter.app.data.repository.ReelRepository
-import com.reelcounter.app.overlay.CutoutDetector
-import com.reelcounter.app.overlay.DynamicIslandService
-import com.reelcounter.app.service.ReelAccessibilityService
-import com.reelcounter.app.ui.screens.DashboardScreen
-import com.reelcounter.app.ui.theme.ReelCounterTheme
+import androidx.lifecycle.repeatOnLifecycle
+import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.setup.SetupStep
+import com.reelcounter.app.ui.AppActions
+import com.reelcounter.app.ui.AppUi
+import com.reelcounter.app.ui.Screen
+import com.reelcounter.app.ui.TrackingStatus
+import com.reelcounter.app.ui.theme.FeedbrakeTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private lateinit var store: FeedbrakeStore
+    private var screen by mutableStateOf(Screen.TODAY)
+    private var status by mutableStateOf(TrackingStatus.ON)
+    private var steps by mutableStateOf<List<SetupStep>>(emptyList())
 
-    private lateinit var repository: ReelRepository
-    private var isAccessibilityEnabledState = mutableStateOf(false)
-    private var isOverlayGrantedState = mutableStateOf(false)
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        repository = ReelRepository.getInstance(this)
+        enableEdgeToEdge()
+        store = FeedbrakeStore.get(this)
+        screen = savedInstanceState?.getString(STATE_SCREEN)?.let { name -> Screen.entries.firstOrNull { it.name == name } }
+            ?: firstScreen(intent)
+        val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
 
         setContent {
-            ReelCounterTheme {
-                val stats by repository.todayStats.collectAsState(initial = null)
-                val enabledPlatforms by repository.enabledPlatforms.collectAsState()
-                val displayMode by repository.displayMode.collectAsState()
-                val isAccessibility by isAccessibilityEnabledState
-                val isOverlay by isOverlayGrantedState
+            FeedbrakeTheme {
+                AppUi(
+                    store = store,
+                    screen = screen,
+                    status = status,
+                    setupSteps = steps,
+                    version = version,
+                    actions = AppActions(::requestNotifications, ::turnOff, ::exportHistory),
+                    go = { screen = it },
+                )
+            }
+        }
 
-                val hasCutout = remember { CutoutDetector.hasCameraCutout(this@MainActivity) }
-
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = MaterialTheme.colorScheme.background
-                ) {
-                    DashboardScreen(
-                        stats = stats,
-                        isAccessibilityEnabled = isAccessibility,
-                        isOverlayGranted = isOverlay,
-                        enabledPlatforms = enabledPlatforms,
-                        currentDisplayMode = displayMode,
-                        hasCameraCutout = hasCutout,
-                        onTogglePlatform = { platform, isEnabled ->
-                            repository.setPlatformEnabled(platform, isEnabled)
-                        },
-                        onChangeDisplayMode = { mode ->
-                            repository.setDisplayMode(mode)
-                        },
-                        onOpenAccessibilitySettings = { openAccessibilitySettings() },
-                        onOpenOverlaySettings = { openOverlaySettings() },
-                        onTestDynamicIsland = { testDynamicIsland() },
-                        onDismissDynamicIsland = { dismissDynamicIsland() },
-                        onSimulateReelSwipe = { simulateReelSwipe() }
-                    )
+        lifecycleScope.launch(Dispatchers.Default) {
+            // Lite can measure a newly chosen app straight away.
+            store.settings.map { it.platforms }.distinctUntilChanged().drop(1).collect { Edition.onAppOpened(this@MainActivity) }
+        }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                withContext(Dispatchers.Default) { Edition.onAppOpened(this@MainActivity) }
+                // Permissions can change behind our back (split screen, Quick Settings), so keep looking.
+                var stalledFor = 0
+                while (true) {
+                    store.refreshDay()
+                    stalledFor = if (Edition.isStalled(this@MainActivity)) stalledFor + 1 else 0
+                    refreshStatus(stalledFor)
+                    delay(1_000)
                 }
             }
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        checkPermissions()
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        screen = firstScreen(intent)
     }
 
-    private fun checkPermissions() {
-        isAccessibilityEnabledState.value = isAccessibilityServiceEnabled(this, ReelAccessibilityService::class.java)
-        isOverlayGrantedState.value = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            Settings.canDrawOverlays(this)
-        } else {
-            true
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_SCREEN, screen.name)
+    }
+
+    private fun firstScreen(intent: Intent): Screen = when {
+        !store.settings.value.setupSeen -> Screen.DISCLOSURE
+        intent.getBooleanExtra(EXTRA_OPEN_SETUP, false) -> Screen.SETUP
+        else -> Screen.TODAY
+    }
+
+    private fun refreshStatus(stalledSeconds: Int) {
+        val old = status
+        status = when {
+            // Android needs a few seconds to reconnect the service after an update or restart.
+            stalledSeconds > 5 -> TrackingStatus.STALLED
+            Edition.isTracking(this) -> TrackingStatus.ON
+            else -> TrackingStatus.OFF
+        }
+        if (steps.isEmpty() || old != status) steps = Edition.setupSteps(this)
+        if (old == TrackingStatus.OFF && status == TrackingStatus.ON) {
+            lifecycleScope.launch(Dispatchers.Default) { Edition.onAppOpened(this@MainActivity) }
+            // Lite can only reach the user through notifications.
+            if (!Edition.HAS_OVERLAYS) requestNotifications()
         }
     }
 
-    private fun testDynamicIsland() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Please grant Display Over Other Apps first", Toast.LENGTH_LONG).show()
-            openOverlaySettings()
-            return
-        }
-        val currentCount = repository.todayCount.value
-        DynamicIslandService.showIsland(this, Platform.INSTAGRAM)
-        DynamicIslandService.updateLiveCount(this, Platform.INSTAGRAM, currentCount + 1)
-        Toast.makeText(this, "⚡ Dynamic Island activated! Tap it to expand.", Toast.LENGTH_SHORT).show()
+    private fun turnOff() {
+        Edition.turnOff(this)
     }
 
-    private fun dismissDynamicIsland() {
-        DynamicIslandService.hideIsland(this)
-        Toast.makeText(this, "Dynamic Island dismissed", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun simulateReelSwipe() {
-        val nextCount = repository.todayCount.value + 1
-        lifecycleScope.launch {
-            repository.recordReel(Platform.INSTAGRAM)
-        }
-        if (isOverlayGrantedState.value) {
-            DynamicIslandService.showIsland(this, Platform.INSTAGRAM)
-            DynamicIslandService.updateLiveCount(this, Platform.INSTAGRAM, nextCount)
-        }
-        Toast.makeText(this, "📱 +1 Reel swiped! Intake dial updated.", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun openAccessibilitySettings() {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        startActivity(intent)
-    }
-
-    private fun openOverlaySettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            val intent = Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:" + packageName)
-            )
-            startActivity(intent)
+    private fun requestNotifications() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
-    private fun isAccessibilityServiceEnabled(context: Context, serviceClass: Class<*>): Boolean {
-        val expectedComponentName = ComponentName(context, serviceClass)
-        val enabledServicesSetting = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ) ?: return false
+    private fun exportHistory() {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("text/csv")
+            .putExtra(Intent.EXTRA_SUBJECT, "Feedbrake history")
+            .putExtra(Intent.EXTRA_TEXT, store.exportCsv())
+        startActivity(Intent.createChooser(send, "Export history"))
+    }
 
-        val colonSplitter = TextUtils.SimpleStringSplitter(':')
-        colonSplitter.setString(enabledServicesSetting)
-
-        while (colonSplitter.hasNext()) {
-            val componentNameString = colonSplitter.next()
-            val enabledComponent = ComponentName.unflattenFromString(componentNameString)
-            if (enabledComponent != null && enabledComponent == expectedComponentName) {
-                return true
-            }
-        }
-        return false
+    companion object {
+        const val EXTRA_OPEN_SETUP = "open_setup"
+        private const val STATE_SCREEN = "screen"
     }
 }
