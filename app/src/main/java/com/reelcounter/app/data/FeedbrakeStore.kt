@@ -23,6 +23,12 @@ class FeedbrakeStore internal constructor(
 ) {
     private val lock = Any()
 
+    /** Every app the user ever added. Removed ones stay here so their old days keep adding up. */
+    private var everAdded: List<Platform> = prefs.getString(CUSTOM_APPS, null).orEmpty().lines()
+        .filter { '\t' in it }
+        .map { Platform.custom(it.substringBefore('\t'), it.substringAfter('\t')) }
+    private val knownApps get() = Platform.builtIn + everAdded
+
     private val _today = MutableStateFlow(readDay(currentDate()))
     val today: StateFlow<DayStats> = _today.asStateFlow()
 
@@ -73,8 +79,14 @@ class FeedbrakeStore internal constructor(
         prefs.edit().apply {
             putInt("reel_limit", s.reelLimit)
             putInt("minute_limit", s.minuteLimit)
-            Platform.entries.forEach { putBoolean("track_platform_${it.name}", it in s.platforms) }
-            putString("live_counter", s.liveCounter.name)
+            everAdded = (s.customApps + everAdded).distinct()
+            putString(CUSTOM_APPS, everAdded.joinToString("\n") { "${it.id}\t${it.displayName.replace(Regex("\\s+"), " ")}" })
+            putString(REMOVED_APPS, (everAdded - s.customApps.toSet()).joinToString("\n") { it.id })
+            s.apps.forEach { putBoolean("track_platform_${it.id}", it in s.platforms) }
+            putBoolean("show_pill", s.pill)
+            putBoolean("show_notification", s.notification)
+            putString("theme", s.theme.name)
+            putBoolean("hide_from_recents", s.hideFromRecents)
             putString("pill_position", s.pillPosition.name)
             putString("at_limit", s.atLimit.name)
             putBoolean("haptics", s.haptics)
@@ -97,13 +109,19 @@ class FeedbrakeStore internal constructor(
             append("date,app,videos,minutes\n")
             for (d in days) {
                 val day = readDay(LocalDate.parse(d))
-                for (p in Platform.entries) {
+                for (p in knownApps) {
                     val reels = day.reels[p] ?: 0
                     val millis = day.millis[p] ?: 0L
-                    if (reels > 0 || millis > 0) append("$d,${p.displayName},$reels,${millis / 60_000}\n")
+                    if (reels > 0 || millis > 0) append("$d,${csvField(p.displayName)},$reels,${millis / 60_000}\n")
                 }
             }
         }
+    }
+
+    /** App names come from other developers, so quote them and stop spreadsheets running them. */
+    private fun csvField(name: String): String {
+        val safe = if (name.firstOrNull() in listOf('=', '+', '-', '@')) "'$name" else name
+        return if (safe.any { it in ",\"\n" }) "\"${safe.replace("\"", "\"\"")}\"" else safe
     }
 
     private fun changeToday(change: (DayStats) -> DayStats) = synchronized(lock) {
@@ -115,27 +133,36 @@ class FeedbrakeStore internal constructor(
     private fun write(day: DayStats) {
         prefs.edit().apply {
             putInt("${day.date}_total", day.totalReels)
-            day.reels.forEach { (p, n) -> putInt("${day.date}_${p.name}", n) }
-            Platform.entries.forEach { p ->
+            day.reels.forEach { (p, n) -> putInt("${day.date}_${p.id}", n) }
+            knownApps.forEach { p ->
                 val ms = day.millis[p]
-                if (ms != null) putLong("${day.date}_ms_${p.name}", ms) else remove("${day.date}_ms_${p.name}")
+                if (ms != null) putLong("${day.date}_ms_${p.id}", ms) else remove("${day.date}_ms_${p.id}")
             }
         }.apply()
     }
 
     private fun readDay(date: LocalDate) = DayStats(
         date = date,
-        reels = Platform.entries.associateWith { prefs.getInt("${date}_${it.name}", 0) }.filterValues { it > 0 },
-        millis = Platform.entries.associateWith { prefs.getLong("${date}_ms_${it.name}", 0L) }.filterValues { it > 0 },
+        reels = knownApps.associateWith { prefs.getInt("${date}_${it.id}", 0) }.filterValues { it > 0 },
+        millis = knownApps.associateWith { prefs.getLong("${date}_ms_${it.id}", 0L) }.filterValues { it > 0 },
     )
 
     private fun readSettings(): Settings {
         val d = Settings()
+        val removed = prefs.getString(REMOVED_APPS, null).orEmpty().lines().toSet()
+        val custom = everAdded.filter { it.id !in removed }
+        // 2.0 offered one counter or the other, and 1.x had a similar choice.
+        val oldChoice = prefs.getString("live_counter", null)
+            ?: if (prefs.getString("display_mode", null) == "NOTIFICATION_BAR") "NOTIFICATION" else null
         return Settings(
             reelLimit = prefs.getInt("reel_limit", d.reelLimit),
             minuteLimit = prefs.getInt("minute_limit", d.minuteLimit),
-            platforms = Platform.entries.filter { prefs.getBoolean("track_platform_${it.name}", it.onByDefault) }.toSet(),
-            liveCounter = enumPref("live_counter", if (prefs.getString("display_mode", "") == "NOTIFICATION_BAR") LiveCounter.NOTIFICATION else d.liveCounter),
+            customApps = custom,
+            platforms = (Platform.builtIn + custom).filter { prefs.getBoolean("track_platform_${it.id}", it.onByDefault) }.toSet(),
+            pill = prefs.getBoolean("show_pill", oldChoice == null || oldChoice == "PILL"),
+            notification = prefs.getBoolean("show_notification", oldChoice == null || oldChoice == "NOTIFICATION"),
+            theme = enumPref("theme", d.theme),
+            hideFromRecents = prefs.getBoolean("hide_from_recents", d.hideFromRecents),
             pillPosition = enumPref("pill_position", d.pillPosition),
             atLimit = enumPref("at_limit", d.atLimit),
             haptics = prefs.getBoolean("haptics", d.haptics),
@@ -147,6 +174,8 @@ class FeedbrakeStore internal constructor(
         enumValues<T>().firstOrNull { it.name == prefs.getString(key, null) } ?: default
 
     companion object {
+        private const val CUSTOM_APPS = "custom_apps"
+        private const val REMOVED_APPS = "removed_apps"
         private const val ALLOWED_DAY = "allowed_day"
         private const val ALLOWED_UNTIL = "allowed_until"
         private val DAY_KEY = Regex("""(\d{4}-\d{2}-\d{2})_.+""")

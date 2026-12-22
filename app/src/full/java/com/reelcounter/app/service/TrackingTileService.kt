@@ -8,7 +8,7 @@ import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.reelcounter.app.MainActivity
 
-/** Quick Settings tile: one tap turns tracking fully off, for example before opening a banking app. */
+/** Quick Settings tile: one tap turns tracking fully off, for apps that object to accessibility services. */
 class TrackingTileService : TileService() {
     override fun onStartListening() = render(ReelAccessibilityService.isRunning)
 

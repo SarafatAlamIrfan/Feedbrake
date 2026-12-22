@@ -21,12 +21,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.reelcounter.app.Edition
 import com.reelcounter.app.core.Metric
-import com.reelcounter.app.core.Platform
 import com.reelcounter.app.core.formatMinutes
 import com.reelcounter.app.data.AtLimit
-import com.reelcounter.app.data.LiveCounter
 import com.reelcounter.app.data.PillPosition
 import com.reelcounter.app.data.Settings
+import com.reelcounter.app.data.ThemeMode
 import com.reelcounter.app.ui.components.ChoiceRow
 import com.reelcounter.app.ui.components.LinkRow
 import com.reelcounter.app.ui.components.Muted
@@ -44,7 +43,9 @@ fun SettingsScreen(
     onChange: ((Settings) -> Settings) -> Unit,
     onNeedNotifications: () -> Unit,
     onOpenSetup: () -> Unit,
-    onOpenBanking: () -> Unit,
+    onOpenWarnings: () -> Unit,
+    onAddApps: () -> Unit,
+    onPreviewVibration: () -> Unit,
     onExport: () -> Unit,
     onClear: () -> Unit,
 ) {
@@ -78,7 +79,7 @@ fun SettingsScreen(
         }
 
         SectionTitle("Apps to track")
-        Edition.platforms.forEach { p ->
+        settings.apps.forEach { p ->
             SwitchRow(
                 title = p.displayName,
                 detail = when {
@@ -90,11 +91,27 @@ fun SettingsScreen(
             ) { on -> onChange { it.copy(platforms = if (on) it.platforms + p else it.platforms - p) } }
         }
 
-        if (Edition.HAS_OVERLAYS) LiveCounterSettings(settings, hasCentredCamera, onChange, onNeedNotifications)
+        LinkRow("Add another app", "Choose from the apps on this phone", onAddApps)
+
+        if (Edition.HAS_OVERLAYS) LiveCounterSettings(settings, hasCentredCamera, onChange, onNeedNotifications, onPreviewVibration)
+
+        SectionTitle("Appearance")
+        Column(Modifier.selectableGroup()) {
+            ThemeMode.entries.forEach { mode ->
+                ChoiceRow(mode.label, null, settings.theme == mode) { onChange { it.copy(theme = mode) } }
+            }
+        }
+
+        SectionTitle("Running in the background")
+        SwitchRow(
+            "Hide from recent apps",
+            "So Clear all has no ${Edition.APP_NAME} card to close. Leave off if you locked the card instead.",
+            settings.hideFromRecents,
+        ) { on -> onChange { it.copy(hideFromRecents = on) } }
 
         SectionTitle("Help")
         LinkRow("Permissions", "Step by step for your phone", onOpenSetup)
-        LinkRow("Banking app shows a warning", "Why it happens and what to do", onOpenBanking)
+        LinkRow("Another app shows a warning", "Why it happens and what to do", onOpenWarnings)
 
         SectionTitle("Your data")
         LinkRow("Export", "Share your history as a CSV table", onExport)
@@ -125,24 +142,25 @@ private fun LiveCounterSettings(
     hasCentredCamera: Boolean,
     onChange: ((Settings) -> Settings) -> Unit,
     onNeedNotifications: () -> Unit,
+    onPreviewVibration: () -> Unit,
 ) {
     SectionTitle("Live counter")
-    Column(Modifier.selectableGroup()) {
-        ChoiceRow("Pill on screen", "Small counter at the top while you watch. Tap it for details.", settings.liveCounter == LiveCounter.PILL) {
-            onChange { it.copy(liveCounter = LiveCounter.PILL) }
-        }
-        ChoiceRow("Notification", "Counter in the notification shade.", settings.liveCounter == LiveCounter.NOTIFICATION) {
-            onChange { it.copy(liveCounter = LiveCounter.NOTIFICATION) }
-            onNeedNotifications()
-        }
-        ChoiceRow("Hidden", null, settings.liveCounter == LiveCounter.OFF) { onChange { it.copy(liveCounter = LiveCounter.OFF) } }
+    SwitchRow("Pill on screen", "Small counter at the top while you watch. Tap it for details.", settings.pill) { on ->
+        onChange { it.copy(pill = on) }
     }
-    if (settings.liveCounter == LiveCounter.PILL && hasCentredCamera) {
+    SwitchRow("Notification", "Always in the notification shade. Also helps keep Feedbrake running.", settings.notification) { on ->
+        onChange { it.copy(notification = on) }
+        if (on) onNeedNotifications()
+    }
+    if (settings.pill && hasCentredCamera) {
         SwitchRow(
             "Wrap around the camera",
             "Leave off if your phone already shows its own island there, as OriginOS does.",
             settings.pillPosition == PillPosition.AROUND_CAMERA,
         ) { on -> onChange { it.copy(pillPosition = if (on) PillPosition.AROUND_CAMERA else PillPosition.BELOW_STATUS_BAR) } }
     }
-    SwitchRow("Vibrate on each video", null, settings.haptics) { on -> onChange { it.copy(haptics = on) } }
+    SwitchRow("Vibrate on each video", null, settings.haptics) { on ->
+        onChange { it.copy(haptics = on) }
+        if (on) onPreviewVibration()
+    }
 }

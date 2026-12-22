@@ -20,7 +20,6 @@ import androidx.core.app.ServiceCompat
 import com.reelcounter.app.MainActivity
 import com.reelcounter.app.R
 import com.reelcounter.app.core.BrakePolicy
-import com.reelcounter.app.core.Platform
 import com.reelcounter.app.core.formatMinutes
 import com.reelcounter.app.data.AtLimit
 import com.reelcounter.app.data.FeedbrakeStore
@@ -41,8 +40,8 @@ class MonitorService : Service() {
             val before = front
             // Looks back a little further than the interval so no switch is missed.
             front = UsageReader.lastResumed(this@MonitorService, CHECK_MS * 2) ?: front
-            val tracked = store.settings.value.platforms
-            if (listOfNotNull(before, front).any { Platform.fromPackage(it) in tracked }) {
+            val settings = store.settings.value
+            if (listOfNotNull(before, front).any { settings.trackedApp(it) != null }) {
                 UsageReader.refresh(this@MonitorService)
                 alertIfNeeded()
             }

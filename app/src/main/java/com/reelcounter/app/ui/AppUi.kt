@@ -26,7 +26,8 @@ import com.reelcounter.app.core.CameraCutout
 import com.reelcounter.app.core.StatsMath
 import com.reelcounter.app.data.FeedbrakeStore
 import com.reelcounter.app.setup.SetupStep
-import com.reelcounter.app.ui.screens.BankingScreen
+import com.reelcounter.app.ui.screens.WarningsScreen
+import com.reelcounter.app.ui.screens.AddAppsScreen
 import com.reelcounter.app.ui.screens.DisclosureScreen
 import com.reelcounter.app.ui.screens.HistoryScreen
 import com.reelcounter.app.ui.screens.SettingsScreen
@@ -42,7 +43,8 @@ enum class Screen(val tab: String? = null, val icon: ImageVector? = null) {
     SETTINGS("Settings", Icons.Filled.Settings),
     DISCLOSURE,
     SETUP,
-    BANKING,
+    WARNINGS,
+    ADD_APPS,
 }
 
 class AppActions(
@@ -108,7 +110,9 @@ fun AppUi(
                         onChange = store::update,
                         onNeedNotifications = actions.requestNotifications,
                         onOpenSetup = openSetup,
-                        onOpenBanking = { go(Screen.BANKING) },
+                        onOpenWarnings = { go(Screen.WARNINGS) },
+                        onAddApps = { go(Screen.ADD_APPS) },
+                        onPreviewVibration = { Edition.previewVibration(context) },
                         onExport = actions.export,
                         onClear = store::clearHistory,
                     )
@@ -121,14 +125,20 @@ fun AppUi(
                     onSkip = { go(Screen.TODAY) },
                 )
                 Screen.SETUP -> SetupScreen(setupSteps, status == TrackingStatus.ON, onDone = { go(Screen.TODAY) })
-                Screen.BANKING -> BankingScreen(status != TrackingStatus.OFF, actions.turnOff, onBack = { go(Screen.SETTINGS) })
+                Screen.ADD_APPS -> AddAppsScreen(
+                    settings = settings,
+                    onAdd = { app -> store.update { it.withApp(app) } },
+                    onRemove = { app -> store.update { it.withoutApp(app) } },
+                    onBack = { go(Screen.SETTINGS) },
+                )
+                Screen.WARNINGS -> WarningsScreen(status != TrackingStatus.OFF, actions.turnOff, onBack = { go(Screen.SETTINGS) })
             }
         }
     }
 
     when (screen) {
         Screen.TODAY -> Unit
-        Screen.BANKING -> BackHandler { go(Screen.SETTINGS) }
+        Screen.WARNINGS, Screen.ADD_APPS -> BackHandler { go(Screen.SETTINGS) }
         else -> BackHandler { go(Screen.TODAY) }
     }
 }

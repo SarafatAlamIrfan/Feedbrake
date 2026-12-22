@@ -8,25 +8,25 @@ Counts the short videos you watch in Instagram, TikTok, YouTube and Facebook, an
 |---|---|---|
 | Measures | Every video, plus time in the short-video feed | Time in the whole app |
 | At your limit | Full-screen stop, notification or nothing | Notification or nothing |
-| Live counter | On-screen pill or notification | Notification |
+| Live counter | On-screen pill, notification or both | Notification |
 | Special permission | Accessibility | Usage access |
-| Banking apps | Some will warn while it is on | Has neither accessibility nor draw-over-apps access |
+| Apps that reject accessibility services | Warn while it is on | Nothing for them to find |
 
-Both keep everything on the phone and have no internet permission. They can be installed side by side, but if your bank objects, keep only Lite.
+Both keep everything on the phone and have no internet permission. They can be installed side by side.
 
-Snapchat and Reddit counting is experimental and off by default.
+You can add any other app under Settings > Add another app. Snapchat and Reddit counting is experimental and off by default.
 
 ## Permission problems
 
 The app has step-by-step instructions for each phone maker under Settings > Permissions. In short:
 
 1. **"Restricted setting" message (Android 13+).** Android blocks accessibility for apps installed from a file. Try the switch once so the message appears, then open app info > three dots > *Allow restricted settings*, and try again. The three dots only appear after the first attempt.
-2. **vivo / iQOO (OriginOS, Funtouch OS).** Accessibility is under Settings > Shortcuts & accessibility > Accessibility. Also allow Autostart and high background power use, or the phone switches the service off by itself.
+2. **vivo / iQOO (OriginOS, Funtouch OS).** Accessibility is under Settings > Shortcuts & accessibility > Accessibility. First allow Autostart and high background power use and lock Feedbrake in recent apps, or the phone switches the service off by itself, for example after Clear all.
 3. **Advanced Protection (Android 16+).** On newer versions it blocks accessibility for every app that is not an accessibility tool. Use Lite.
 
-## Banking app warnings
+## Warnings from other apps
 
-Banks look for apps with accessibility access, draw-over-apps access, debug builds, and apps installed outside a store, because malware uses all four. Feedbrake 2 no longer asks for draw-over-apps and is no longer published as a debug build. The accessibility access remains in the full edition, so either turn it off before banking with the Quick Settings tile, or use Lite. Feedbrake does not try to hide from banking apps.
+Some apps, mostly banking apps, refuse to open while an accessibility service they don't know is on. Turn Feedbrake off first with the button in its notification or the Quick Settings tile, or use Lite, which has no accessibility service. Feedbrake does not try to hide from these apps.
 
 ## Building
 
@@ -40,7 +40,7 @@ Test APKs land in `app/build/outputs/apk/`.
 
 1. Once only: run `scripts/create-signing-key.sh` and add the two GitHub secrets it names.
 2. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-3. Push a tag, for example `v2.0.0`. GitHub Actions publishes both signed APKs.
+3. Push a tag, for example `v2.1.0`. GitHub Actions publishes both signed APKs.
 
 Version 1.x was signed with a throwaway debug key, so 1.x users must uninstall once before installing 2.0. Later updates install normally.
 

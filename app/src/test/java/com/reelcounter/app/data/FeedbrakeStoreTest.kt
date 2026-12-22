@@ -1,10 +1,12 @@
 package com.reelcounter.app.data
 
 import android.content.SharedPreferences
-import com.reelcounter.app.core.Platform.INSTAGRAM
-import com.reelcounter.app.core.Platform.REDDIT
-import com.reelcounter.app.core.Platform.TIKTOK
+import com.reelcounter.app.core.Platform
+import com.reelcounter.app.core.Platform.Companion.INSTAGRAM
+import com.reelcounter.app.core.Platform.Companion.REDDIT
+import com.reelcounter.app.core.Platform.Companion.TIKTOK
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -40,7 +42,8 @@ class FeedbrakeStoreTest {
         )
         assertEquals(12, store.today.value.totalReels)
         assertTrue(REDDIT in store.settings.value.platforms)
-        assertEquals(LiveCounter.NOTIFICATION, store.settings.value.liveCounter)
+        assertTrue(store.settings.value.notification)
+        assertFalse(store.settings.value.pill)
     }
 
     @Test fun `recalculating time leaves apps that are not measured alone`() {
@@ -48,6 +51,35 @@ class FeedbrakeStoreTest {
         store.addTime(INSTAGRAM, 60_000)
         store.setTime(date, setOf(TIKTOK), mapOf(TIKTOK to 120_000))
         assertEquals(mapOf(INSTAGRAM to 60_000L, TIKTOK to 120_000L), store.today.value.millis)
+    }
+
+    @Test fun `an added app is tracked, stored and found by its package`() {
+        val app = Platform.custom("com.example.clips", "Clips, \"Pro\"")
+        store.update { it.withApp(app) }
+        store.addReels(app, 4)
+        val reopened = FeedbrakeStore(prefs) { date }
+        assertEquals(app, reopened.settings.value.trackedApp("com.example.clips"))
+        assertEquals(4, reopened.today.value.totalReels)
+        assertTrue(reopened.exportCsv().contains("2026-12-31,\"Clips, \"\"Pro\"\"\",4,0"))
+    }
+
+    @Test fun `removing an added app keeps its old counts`() {
+        val app = Platform.custom("com.example.clips", "Clips")
+        store.update { it.withApp(app) }
+        store.addReels(app, 4)
+        store.update { it.withoutApp(app) }
+        val reopened = FeedbrakeStore(prefs) { date }
+        assertEquals(null, reopened.settings.value.trackedApp("com.example.clips"))
+        assertTrue(reopened.settings.value.customApps.isEmpty())
+        assertEquals(4, reopened.today.value.totalReels)
+        reopened.update { it.withApp(app) }
+        assertEquals(listOf(app), FeedbrakeStore(prefs) { date }.settings.value.customApps)
+    }
+
+    @Test fun `the single counter choice of 2_0 is carried over`() {
+        prefs.map["live_counter"] = "PILL"
+        assertTrue(store.settings.value.pill)
+        assertFalse(store.settings.value.notification)
     }
 
     @Test fun `settings survive a restart and deleting history`() {

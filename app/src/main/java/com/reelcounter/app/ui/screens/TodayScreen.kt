@@ -66,7 +66,7 @@ fun TodayScreen(today: DayStats, settings: Settings, streak: Int, status: Tracki
         Fact("Days in a row within your limit", "$streak")
 
         SectionTitle("By app")
-        val rows = Edition.platforms
+        val rows = (settings.platforms + today.reels.keys + today.millis.keys)
             .filter { it in settings.platforms || today.value(metric, it) > 0 }
             .sortedByDescending { today.value(metric, it) }
         if (rows.isEmpty()) Muted("No apps chosen. Pick some in Settings.", Modifier.padding(horizontal = ScreenPadding))
@@ -124,7 +124,7 @@ private fun TrackingNotice(status: TrackingStatus, onSetUp: () -> Unit) {
             Text(if (status == TrackingStatus.STALLED) "Tracking was stopped by your phone" else "Tracking is off", style = Type.section)
             Muted(
                 if (status == TrackingStatus.STALLED) {
-                    "It's switched on in settings but not running. Turn it off and on again, then follow \"Keep it running\"."
+                    "It's switched on in settings but not running. Turn it off and on again, then follow \"Let it run in the background\"."
                 } else {
                     "Nothing is being counted right now."
                 },

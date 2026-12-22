@@ -1,14 +1,20 @@
 package com.reelcounter.app
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -16,6 +22,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.data.ThemeMode
 import com.reelcounter.app.setup.SetupStep
 import com.reelcounter.app.ui.AppActions
 import com.reelcounter.app.ui.AppUi
@@ -47,7 +54,21 @@ class MainActivity : ComponentActivity() {
         val version = packageManager.getPackageInfo(packageName, 0).versionName.orEmpty()
 
         setContent {
-            FeedbrakeTheme {
+            val settings by store.settings.collectAsState()
+            val dark = when (settings.theme) {
+                ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            LaunchedEffect(dark) {
+                // Status bar icons must match the app's theme, not the phone's.
+                val bars = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT) { dark }
+                enableEdgeToEdge(bars, bars)
+            }
+            LaunchedEffect(settings.hideFromRecents) {
+                getSystemService(ActivityManager::class.java).appTasks.forEach { it.setExcludeFromRecents(settings.hideFromRecents) }
+            }
+            FeedbrakeTheme(dark) {
                 AppUi(
                     store = store,
                     screen = screen,
@@ -106,8 +127,7 @@ class MainActivity : ComponentActivity() {
         if (steps.isEmpty() || old != status) steps = Edition.setupSteps(this)
         if (old == TrackingStatus.OFF && status == TrackingStatus.ON) {
             lifecycleScope.launch(Dispatchers.Default) { Edition.onAppOpened(this@MainActivity) }
-            // Lite can only reach the user through notifications.
-            if (!Edition.HAS_OVERLAYS) requestNotifications()
+            if (!Edition.HAS_OVERLAYS || store.settings.value.notification) requestNotifications()
         }
     }
 

@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import com.reelcounter.app.core.Metric
-import com.reelcounter.app.core.Platform
 import com.reelcounter.app.monitor.MonitorService
 import com.reelcounter.app.monitor.UsageReader
 import com.reelcounter.app.setup.Maker
@@ -17,7 +16,6 @@ object Edition {
     const val APP_NAME = "Feedbrake Lite"
     const val HAS_OVERLAYS = false
     val metric = Metric.MINUTES
-    val platforms = Platform.entries.toList()
 
     const val PERMISSION_TITLE = "Feedbrake Lite uses Android's usage access"
     val disclosure = listOf(
@@ -41,6 +39,8 @@ object Edition {
         UsageReader.backfill(context)
         MonitorService.start(context)
     }
+
+    fun previewVibration(context: Context) = Unit
 
     fun setupSteps(context: Context): List<SetupStep> = listOfNotNull(
         SetupStep(

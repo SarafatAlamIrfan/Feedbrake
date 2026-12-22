@@ -19,25 +19,22 @@ import com.reelcounter.app.ui.components.SectionTitle
 import com.reelcounter.app.ui.theme.Type
 
 @Composable
-fun BankingScreen(tracking: Boolean, onTurnOff: () -> Unit, onBack: () -> Unit) {
+fun WarningsScreen(tracking: Boolean, onTurnOff: () -> Unit, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle("Banking app warnings", onBack)
+        ScreenTitle("Warnings from other apps", onBack)
         if (Edition.HAS_OVERLAYS) {
-            Paragraph(
-                "Many banking apps warn about any app that has accessibility access or wasn't installed from an app store. " +
-                    "Malware abuses the same access, and your bank can't tell which apps are harmless.",
-            )
+            Paragraph("Some apps refuse to open while any accessibility service they don't know is switched on. They can't tell which ones are harmless.")
             SectionTitle("What you can do")
-            Paragraph("Turn Feedbrake off before you open your bank, then on again afterwards. For a one-tap switch, edit your Quick Settings and add the Feedbrake tile.")
+            Paragraph("Turn Feedbrake off, open the other app, then turn Feedbrake on again. The warning only appears while Feedbrake is on.")
             if (tracking) {
                 Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp)) { SecondaryButton("Turn off tracking now", onTurnOff) }
             }
-            Paragraph("Or use Feedbrake Lite. It has no accessibility access at all and measures time instead of single videos.")
-            SectionTitle("Good to know")
-            Paragraph("Feedbrake never receives anything from your banking app. Some banks also warn about every app installed from a file; only an app-store install changes that.")
+            Paragraph("Quicker: use Turn off in Feedbrake's notification, or add the Feedbrake tile to your Quick Settings. A notification then takes you back to turn it on.")
+            SectionTitle("To never see it")
+            Paragraph("Use Feedbrake Lite instead. It has no accessibility service, so there is nothing for these apps to find. It measures time, not single videos.")
         } else {
-            Paragraph("Feedbrake Lite has no accessibility access and can't draw over other apps, which are the two things banking apps warn about most.")
-            Paragraph("If your bank still shows a warning, it may be about apps installed from a file. Check that Feedbrake (the full version) isn't installed as well.")
+            Paragraph("Feedbrake Lite has no accessibility service and can't draw over other apps, which is what these warnings are usually about.")
+            Paragraph("If you still see one, check that Feedbrake (the full version) isn't installed too. Some apps also warn about anything installed from a file.")
         }
         Spacer(Modifier.height(32.dp))
     }

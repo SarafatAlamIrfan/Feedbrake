@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="service_summary">Counts short videos in the apps you choose</string>
-    <string name="service_description">Feedbrake uses this to notice when you swipe to the next short video, show the counter, and take you out of the feed when you ask.\n\nIt only works in the apps you choose inside Feedbrake. It receives nothing from your banking, messaging or other apps, reads no text, and has no internet access.</string>
+    <string name="service_description">Feedbrake uses this to notice when you swipe to the next short video, show the counter, and take you out of the feed when you ask.\n\nIt only works in the apps you choose inside Feedbrake. It receives nothing from any other app, reads no text, and has no internet access.</string>
     <string name="tile_label">Feedbrake</string>
 </resources>

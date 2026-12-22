@@ -4,13 +4,10 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
-import android.os.VibrationEffect
-import android.os.Vibrator
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.reelcounter.app.core.Box
@@ -21,7 +18,6 @@ import com.reelcounter.app.core.Scroll
 import com.reelcounter.app.core.SwipeTracker
 import com.reelcounter.app.data.AtLimit
 import com.reelcounter.app.data.FeedbrakeStore
-import com.reelcounter.app.data.LiveCounter
 import com.reelcounter.app.data.Settings
 import com.reelcounter.app.overlay.BrakeOverlay
 import com.reelcounter.app.overlay.PillOverlay
@@ -67,13 +63,13 @@ class ReelAccessibilityService : AccessibilityService() {
         brake = BrakeOverlay(this, store, onLeave = ::leaveFeed)
         notifier = CounterNotifier(this)
         running = this
+        notifier.clearOffReminder()
         scope.launch { store.settings.collect { onSettingsChanged(it) } }
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
         if (running !== this) return
-        val platform = event.packageName?.let { Platform.fromPackage(it.toString()) } ?: return
-        if (platform !in store.settings.value.platforms) return
+        val platform = event.packageName?.let { store.settings.value.trackedApp(it.toString()) } ?: return
         if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) onScrolled(event, platform) else queueViewerCheck()
     }
 
@@ -100,17 +96,19 @@ class ReelAccessibilityService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         scope.cancel()
         running = null
+        CounterService.stop(this)
     }
 
     // --- Settings -------------------------------------------------------------------------------
 
     private fun onSettingsChanged(settings: Settings) {
         limitToChosenApps(settings.platforms)
+        if (settings.notification) CounterService.start(this) else CounterService.stop(this)
         val s = session ?: return
         if (s.platform !in settings.platforms) endSession() else showCounter(s, settings)
     }
 
-    /** Android then never sends this service anything from banking, chat or other apps. */
+    /** Android then never sends this service anything from any other app. */
     private fun limitToChosenApps(platforms: Set<Platform>) {
         val packages = platforms.flatMap { it.packageNames }
         val info = serviceInfo ?: return
@@ -159,7 +157,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private fun onNewVideos(s: Session, count: Int) {
         store.addReels(s.platform, count)
         val settings = store.settings.value
-        if (settings.haptics) tick()
+        if (settings.haptics) Haptics.tick(this)
         showCounter(s, settings)
         checkLimit(s)
     }
@@ -208,7 +206,6 @@ class ReelAccessibilityService : AccessibilityService() {
         swipes.reset()
         pill.hide()
         brake.hide()
-        notifier.clearCounter()
     }
 
     private val sessionTick = object : Runnable {
@@ -233,7 +230,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private fun isStillWatching(s: Session, now: Long): Boolean {
         if (!getSystemService(PowerManager::class.java).isInteractive) return false
         val front = rootInActiveWindow?.packageName?.toString() ?: return false
-        if (Platform.fromPackage(front) != s.platform) return false
+        if (front !in s.platform.packageNames) return false
         return if (s.confirmedById) isViewerOpen(s.platform) else now - s.lastSwipeAt < IDLE_LIMIT_MS
     }
 
@@ -249,8 +246,8 @@ class ReelAccessibilityService : AccessibilityService() {
         main.postDelayed({
             viewerCheckQueued = false
             val front = rootInActiveWindow?.packageName?.toString()
-            val platform = front?.let(Platform::fromPackage)
-            if (platform != null && platform in store.settings.value.platforms && isViewerOpen(platform)) {
+            val platform = front?.let(store.settings.value::trackedApp)
+            if (platform != null && isViewerOpen(platform)) {
                 startSession(platform, byId = true)
             }
         }, VIEWER_CHECK_MS)
@@ -268,28 +265,12 @@ class ReelAccessibilityService : AccessibilityService() {
     // --- Output ---------------------------------------------------------------------------------
 
     private fun showCounter(s: Session, settings: Settings) {
-        if (settings.liveCounter == LiveCounter.PILL) pill.show(s.platform) else pill.hide()
-        if (settings.liveCounter == LiveCounter.NOTIFICATION) {
-            notifier.showCounter(store.today.value.totalReels, settings.reelLimit)
-        } else {
-            notifier.clearCounter()
-        }
+        if (settings.pill) pill.show(s.platform) else pill.hide()
     }
 
     private fun leaveFeed() {
         performGlobalAction(GLOBAL_ACTION_HOME)
         endSession()
-    }
-
-    @Suppress("DEPRECATION") // VibratorManager only exists from Android 12.
-    private fun tick() {
-        val vibrator = getSystemService(Vibrator::class.java) ?: return
-        val effect = if (Build.VERSION.SDK_INT >= 29) {
-            VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
-        } else {
-            VibrationEffect.createOneShot(12, VibrationEffect.DEFAULT_AMPLITUDE)
-        }
-        vibrator.vibrate(effect)
     }
 
     private fun AccessibilityNodeInfo.box(): Box {
@@ -314,9 +295,14 @@ class ReelAccessibilityService : AccessibilityService() {
 
         val isRunning: Boolean get() = running != null
 
-        /** Turns the permission itself off, exactly as the switch in Android settings does. */
+        /**
+         * Turns the permission itself off, exactly as the switch in Android settings does, and
+         * leaves a notification behind that leads straight back to that switch.
+         */
         fun turnOff() {
-            running?.disableSelf()
+            val service = running ?: return
+            service.disableSelf()
+            service.notifier.showOffReminder()
         }
     }
 }

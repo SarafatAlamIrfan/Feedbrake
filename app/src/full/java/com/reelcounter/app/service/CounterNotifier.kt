@@ -1,5 +1,6 @@
 package com.reelcounter.app.service
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -22,17 +23,41 @@ class CounterNotifier(private val context: Context) {
         )
     }
 
-    fun showCounter(count: Int, limit: Int) = manager.notify(
-        COUNTER_ID,
+    fun counter(count: Int, limit: Int): Notification = base(COUNTER)
+        .setContentTitle("$count of $limit videos today")
+        .setProgress(limit, count.coerceAtMost(limit), false)
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .addAction(
+            0, "Turn off",
+            PendingIntent.getService(
+                context, 2,
+                Intent(context, CounterService::class.java).setAction(CounterService.ACTION_TURN_OFF),
+                PendingIntent.FLAG_IMMUTABLE,
+            ),
+        )
+        .build()
+
+    fun updateCounter(count: Int, limit: Int) = manager.notify(COUNTER_ID, counter(count, limit))
+
+    /** Left behind after turning tracking off, so turning it on again is one tap away. */
+    fun showOffReminder() = manager.notify(
+        OFF_ID,
         base(COUNTER)
-            .setContentTitle("$count of $limit videos today")
-            .setProgress(limit, count.coerceAtMost(limit), false)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
+            .setContentTitle("Feedbrake is off")
+            .setContentText("Tap to turn it on again")
+            .setAutoCancel(true)
+            .setContentIntent(
+                PendingIntent.getActivity(
+                    context, 3,
+                    Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_SETUP, true),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             .build(),
     )
 
-    fun clearCounter() = manager.cancel(COUNTER_ID)
+    fun clearOffReminder() = manager.cancel(OFF_ID)
 
     fun limitReached(count: Int) = manager.notify(
         LIMIT_ID,
@@ -51,10 +76,11 @@ class CounterNotifier(private val context: Context) {
             ),
         )
 
-    private companion object {
-        const val COUNTER = "live_counter"
-        const val LIMIT = "limit_reached"
+    companion object {
         const val COUNTER_ID = 1
-        const val LIMIT_ID = 2
+        private const val COUNTER = "live_counter"
+        private const val LIMIT = "limit_reached"
+        private const val LIMIT_ID = 2
+        private const val OFF_ID = 3
     }
 }

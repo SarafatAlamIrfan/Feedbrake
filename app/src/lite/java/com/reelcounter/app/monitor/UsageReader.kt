@@ -40,7 +40,7 @@ object UsageReader {
         if (marks.isEmpty()) return
         val byPackage = UsageTally.millisByPackage(marks, start, end, platforms.flatMap { it.packageNames }.toSet())
         val byPlatform = HashMap<Platform, Long>()
-        for ((pkg, ms) in byPackage) Platform.fromPackage(pkg)?.let { byPlatform.merge(it, ms, Long::plus) }
+        for ((pkg, ms) in byPackage) store.settings.value.trackedApp(pkg)?.let { byPlatform.merge(it, ms, Long::plus) }
         store.setTime(date, platforms, byPlatform)
     }
 

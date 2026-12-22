@@ -6,7 +6,9 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import com.reelcounter.app.core.Metric
-import com.reelcounter.app.core.Platform
+import com.reelcounter.app.data.FeedbrakeStore
+import com.reelcounter.app.service.CounterService
+import com.reelcounter.app.service.Haptics
 import com.reelcounter.app.service.ReelAccessibilityService
 import com.reelcounter.app.setup.Maker
 import com.reelcounter.app.setup.Phone
@@ -17,12 +19,11 @@ object Edition {
     const val APP_NAME = "Feedbrake"
     const val HAS_OVERLAYS = true
     val metric = Metric.REELS
-    val platforms = Platform.entries.toList()
 
     const val PERMISSION_TITLE = "Feedbrake uses Android's accessibility permission"
     val disclosure = listOf(
         "What it's for" to "To notice when you swipe to the next video, show the counter, and take you out of the feed when you ask.",
-        "What it sees" to "Only the apps you choose. Android sends Feedbrake nothing from your bank, messages or any other app.",
+        "What it sees" to "Only the apps you choose. Android sends Feedbrake nothing from any other app.",
         "What it keeps" to "How many videos and how long, per app and day. No text, no video titles, no accounts. It stays on this phone, and Feedbrake has no internet access.",
     )
 
@@ -33,17 +34,24 @@ object Edition {
 
     fun turnOff(context: Context) = ReelAccessibilityService.turnOff()
 
-    fun onAppOpened(context: Context) = Unit
+    fun onAppOpened(context: Context) {
+        if (ReelAccessibilityService.isRunning && FeedbrakeStore.get(context).settings.value.notification) CounterService.start(context)
+    }
+
+    fun previewVibration(context: Context) = Haptics.tick(context)
 
     fun setupSteps(context: Context): List<SetupStep> = listOfNotNull(
+        // First, because phones that close background apps also switch the permission straight back off.
+        Phone.keepRunningStep(context, APP_NAME),
         SetupStep(
             title = "Turn on Feedbrake",
             why = "This is the only permission Feedbrake needs.",
             howTo = when (Phone.maker) {
                 Maker.VIVO -> listOf(
                     "Tap the button. If you land on the main Settings page, go to Shortcuts & accessibility > Accessibility.",
-                    "Look under Downloaded apps (or Installed services) for Feedbrake.",
-                    "Turn it on. If a warning counts down, wait for it to finish, then tap Allow or OK.",
+                    "Find Feedbrake in the list and open it.",
+                    "Turn on the top switch, the one named Feedbrake (not the shortcut), then tap Allow.",
+                    "If the switch turns itself off again, finish the step above first, then try once more.",
                 )
                 Maker.SAMSUNG -> listOf(
                     "Tap the button, then Installed apps.",
@@ -67,7 +75,6 @@ object Edition {
             note = "Using Android's Advanced Protection? It blocks this permission on newer versions. Use Feedbrake Lite instead.",
         ),
         Phone.restrictedSettingsStep(context, "accessibility", APP_NAME, sinceSdk = 33),
-        Phone.keepRunningStep(context, APP_NAME),
     )
 
     private fun component(context: Context) = ComponentName(context, ReelAccessibilityService::class.java)

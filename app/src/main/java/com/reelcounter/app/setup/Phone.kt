@@ -87,8 +87,8 @@ object Phone {
         val howTo = when (maker) {
             Maker.VIVO -> listOf(
                 "In the Autostart list, turn on $appName.",
-                "Then open Settings > Battery > Background power consumption management, choose $appName and allow high background use.",
-                "Open recent apps, pull the $appName card down and tap the lock.",
+                "Open Settings > Battery > Background power consumption management, choose $appName and allow high background use.",
+                "Open recent apps, pull the $appName card down and tap the lock. Without the lock, Clear all switches tracking off, even with Autostart on.",
             )
             Maker.XIAOMI -> listOf(
                 "In the Autostart list, turn on $appName.",
@@ -117,8 +117,8 @@ object Phone {
         val unrestricted = context.getSystemService(PowerManager::class.java)
             .isIgnoringBatteryOptimizations(context.packageName)
         return SetupStep(
-            title = "Keep it running",
-            why = "${maker.osName} closes apps in the background, which can switch tracking off without telling you.",
+            title = "Let it run in the background",
+            why = "${maker.osName} closes background apps, and that switches tracking off without telling you.",
             howTo = howTo,
             actionLabel = if (screens.isEmpty()) "Open app info" else "Open autostart",
             action = { open(it, *screens.toTypedArray()) },

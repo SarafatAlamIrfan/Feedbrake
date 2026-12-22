@@ -145,7 +145,7 @@ class WideWidget : FeedbrakeWidget() {
                     Label("of $limit $unit")
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Edition.platforms.filter { today.value(metric, it) > 0 }
+                    (today.reels.keys + today.millis.keys).filter { today.value(metric, it) > 0 }
                         .sortedByDescending { today.value(metric, it) }
                         .take(3)
                         .forEach { p ->
