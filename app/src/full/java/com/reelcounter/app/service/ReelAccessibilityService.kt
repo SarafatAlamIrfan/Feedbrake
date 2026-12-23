@@ -59,6 +59,8 @@ class ReelAccessibilityService : AccessibilityService() {
     private var viewerCheckQueued = false
     private var pausing = false
     private var turnedOffByUs = false
+    private var connectedAt = 0L
+    private var appListReady = false
 
     override fun onServiceConnected() {
         store = FeedbrakeStore.get(this)
@@ -68,11 +70,14 @@ class ReelAccessibilityService : AccessibilityService() {
         running = this
         pausing = false
         turnedOffByUs = false
+        connectedAt = SystemClock.elapsedRealtime()
+        appListReady = false
         // Android may reuse this object after disconnecting it, and by then the old scope is gone.
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         notifier.clearOffReminder()
         ProblemLog.add(this, "connected")
         scope.launch { store.settings.collect { onSettingsChanged(it) } }
+        main.postDelayed(sendAppListAfterSettings, APP_LIST_CHECK_MS)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent) {
@@ -111,7 +116,8 @@ class ReelAccessibilityService : AccessibilityService() {
         main.removeCallbacksAndMessages(null)
         scope.cancel()
         running = null
-        ProblemLog.add(this, if (turnedOffByUs) "off, by Feedbrake" else "off, by the phone or in settings")
+        val after = "after ${SystemClock.elapsedRealtime() - connectedAt} ms, app list sent: $appListReady, switch: ${AutoPause.isSwitchedOn(this)}"
+        ProblemLog.add(this, if (turnedOffByUs) "off, by Feedbrake, $after" else "off, by the phone or in settings, $after")
         when {
             pausing -> Unit
             turnedOffByUs -> CounterService.stop(this)
@@ -142,16 +148,38 @@ class ReelAccessibilityService : AccessibilityService() {
         val watching = CounterService.pauseFor(this, app)
         switchOff()
         if (!openedByUs) notifier.showReopen(app)
-        if (!watching) notifier.showOffReminder(app.displayName)
+        if (!watching) {
+            CounterService.stop(this)
+            notifier.showOffReminder(app.displayName)
+        }
     }
 
     // --- Settings -------------------------------------------------------------------------------
 
     private fun onSettingsChanged(settings: Settings) {
-        limitToChosenApps(settings.platforms + settings.pauseApps)
+        if (appListReady) limitToChosenApps(settings.platforms + settings.pauseApps)
         if (settings.notification) CounterService.start(this) else CounterService.stop(this)
         val s = session ?: return
         if (s.platform !in settings.platforms) endSession() else showCounter(s, settings)
+    }
+
+    /**
+     * Changing the service while the user is still on the page that switched it on seems to make
+     * some phones (seen on OriginOS) switch it straight off again. Until they leave, the list in
+     * accessibility_service_config.xml applies, which is just the built-in apps.
+     */
+    private val sendAppListAfterSettings = object : Runnable {
+        override fun run() {
+            val front = rootInActiveWindow?.packageName?.toString()
+            if (front == null || "settings" in front) {
+                main.postDelayed(this, APP_LIST_CHECK_MS)
+                return
+            }
+            appListReady = true
+            val settings = store.settings.value
+            limitToChosenApps(settings.platforms + settings.pauseApps)
+            ProblemLog.add(this@ReelAccessibilityService, "app list sent")
+        }
     }
 
     /** Android then never sends this service anything from any other app. */
@@ -331,6 +359,7 @@ class ReelAccessibilityService : AccessibilityService() {
         (0 until childCount.coerceAtMost(12)).mapNotNull { getChild(it)?.box() }
 
     companion object {
+        private const val APP_LIST_CHECK_MS = 1_500L
         private const val SWITCH_OFF_MS = 2_500L
         private const val SETTLE_MS = 260L
         private const val VIEWER_CHECK_MS = 600L
