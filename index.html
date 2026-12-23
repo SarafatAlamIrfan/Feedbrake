@@ -86,8 +86,8 @@ button,input,textarea,select{font:inherit;color:inherit}
    <a class="brand" href="#top" id="top"><svg viewBox="0 0 108 108" aria-hidden="true"><path fill="#101314" d="M0 0h108v108H0z"/><path fill="#eceff0" d="M48 20h12v15H48zM48 43h12v15H48z"/><rect x="22" y="70" width="64" height="18" rx="5" fill="#ff5a44"/></svg>Feedbrake</a>
    <h1>Short videos don’t end. Set where you stop.</h1>
    <p class="lead">Feedbrake counts the Reels, Shorts and TikToks you watch on Android. When you reach your limit, it stops the feed.</p>
-   <div class="go"><a class="btn" data-apk="full" href="https://github.com/SarafatAlamIrfan/Feedbrake/releases/download/v2.4.0/Feedbrake-v2.4.0.apk">Download Feedbrake</a><a href="#choose">Compare with Lite</a></div>
-   <p class="fine">Version <span data-version>2.4.0</span>, 20 MB. Free, for Android 9 or newer.</p>
+   <div class="go"><a class="btn" data-apk="full" href="https://github.com/SarafatAlamIrfan/Feedbrake/releases/download/v2.5.0/Feedbrake-v2.5.0.apk">Download Feedbrake</a><a href="#choose">Compare with Lite</a></div>
+   <p class="fine">Version <span data-version>2.5.0</span>, 20 MB. Free, for Android 9 or newer.</p>
   </div>
   <div class="lane" id="lane">
    <i class="dash" id="dash"></i><i class="skid a"></i><i class="skid b"></i>
@@ -144,10 +144,10 @@ button,input,textarea,select{font:inherit;color:inherit}
  <div class="two">
   <article class="pick full"><h3>Feedbrake</h3><p>For stopping at a number of videos.</p>
    <dl><div><dt>Counts</dt><dd>Every short video</dd></div><div><dt>At your limit</dt><dd>A full-screen stop</dd></div><div><dt>Needs</dt><dd>Accessibility permission</dd></div><div><dt>Banking apps</dt><dd>Some won't open while it's on. It can turn itself off for them.</dd></div></dl>
-   <a class="btn" data-apk="full" href="https://github.com/SarafatAlamIrfan/Feedbrake/releases/download/v2.4.0/Feedbrake-v2.4.0.apk">Download Feedbrake</a></article>
+   <a class="btn" data-apk="full" href="https://github.com/SarafatAlamIrfan/Feedbrake/releases/download/v2.5.0/Feedbrake-v2.5.0.apk">Download Feedbrake</a></article>
   <article class="pick lite"><h3>Feedbrake Lite</h3><p>For a time limit and fewer permissions.</p>
    <dl><div><dt>Counts</dt><dd>Minutes in each app</dd></div><div><dt>At your limit</dt><dd>A notification</dd></div><div><dt>Needs</dt><dd>Usage access</dd></div><div><dt>Banking apps</dt><dd>No accessibility service for them to object to</dd></div></dl>
-   <a class="btn" data-apk="lite" href="https://github.com/SarafatAlamIrfan/Feedbrake/releases/download/v2.4.0/Feedbrake-Lite-v2.4.0.apk">Download Feedbrake Lite</a></article>
+   <a class="btn" data-apk="lite" href="https://github.com/SarafatAlamIrfan/Feedbrake/releases/download/v2.5.0/Feedbrake-Lite-v2.5.0.apk">Download Feedbrake Lite</a></article>
  </div>
  <p class="after">Works with Instagram, TikTok, YouTube and Facebook. You can add other apps, though not every feed can be counted.</p>
 </div></section>
@@ -335,15 +335,30 @@ const show = b => {
 for (const b of Object.keys(brands)) { const x = document.createElement("button"); x.type = "button"; x.textContent = b; x.onclick = () => show(b); $("tabs").append(x); }
 show(/vivo|iqoo|\bV2\d{3}/i.test(navigator.userAgent) ? "vivo or iQOO" : /SM-|samsung/i.test(navigator.userAgent) ? "Samsung" : /redmi|poco|xiaomi|\bMi /i.test(navigator.userAgent) ? "Xiaomi" : /oppo|realme|oneplus|CPH\d/i.test(navigator.userAgent) ? "Oppo, realme or OnePlus" : "Other");
 
-/* ---- newest version: the links in the page work even if this fails ---- */
-fetch(`https://api.github.com/repos/${REPO}/releases/latest`).then(r => r.ok ? r.json() : Promise.reject()).then(rel => {
-  const find = re => rel.assets.find(a => re.test(a.name))?.browser_download_url;
-  const full = find(/^Feedbrake-v[\d.]+\.apk$/), lite = find(/^Feedbrake-Lite-v[\d.]+\.apk$/), sums = find(/^SHA256SUMS/);
-  if (!full || !lite) return;
-  for (const a of document.querySelectorAll("[data-apk]")) a.href = a.dataset.apk === "lite" ? lite : full;
-  if (sums) document.querySelector("[data-sums]").href = sums;
-  document.querySelector("[data-version]").textContent = rel.tag_name.replace(/^v/, "");
-}).catch(() => {});
+/* ---- newest version ----
+   Three chances, because GitHub limits release lookups per internet address and many people can
+   share one: the release itself, then the version number in the source code, then the links as
+   written in this page. */
+const useVersion = v => {
+  if (!/^\d+(\.\d+)+$/.test(v)) return false;
+  const base = `https://github.com/${REPO}/releases/download/v${v}/`;
+  for (const a of document.querySelectorAll("[data-apk]")) a.href = `${base}Feedbrake-${a.dataset.apk === "lite" ? "Lite-" : ""}v${v}.apk`;
+  document.querySelector("[data-sums]").href = base + "SHA256SUMS.txt";
+  document.querySelector("[data-version]").textContent = v;
+  return true;
+};
+const load = async (url, as) => { const r = await fetch(url); if (!r.ok) throw r.status; return r[as](); };
+(async () => {
+  try {
+    const rel = await load(`https://api.github.com/repos/${REPO}/releases/latest`, "json");
+    /* a release has no files for the first minutes, while they are being built */
+    if (rel.assets.some(a => a.name.endsWith(".apk")) && useVersion(rel.tag_name.replace(/^v/, ""))) return;
+  } catch {}
+  try {
+    const src = await load(`https://raw.githubusercontent.com/${REPO}/main/app/build.gradle.kts`, "text");
+    useVersion(src.match(/versionName = "([^"]+)"/)?.[1] ?? "");
+  } catch {}
+})();
 
 /* ---- feedback ---- */
 const form = $("form"), note = $("note");
