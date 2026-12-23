@@ -15,8 +15,8 @@ android {
         applicationId = "com.reelcounter.app"
         minSdk = 28
         targetSdk = 34
-        versionCode = 9
-        versionName = "2.5.0"
+        versionCode = 10
+        versionName = "2.6.0"
     }
 
     flavorDimensions += "edition"

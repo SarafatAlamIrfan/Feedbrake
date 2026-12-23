@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlin.math.abs
 
 /**
  * Counts short videos and shows the live counter.
@@ -59,9 +60,17 @@ class ReelAccessibilityService : AccessibilityService() {
         var pending: AccessibilityNodeInfo? = null
         var counted = 0
         var swipes = 0
+        /** Times in a row this list stopped somewhere a video feed would not. */
+        var misses = 0
+    }
+
+    /** A feed that looked like videos once. It has to do so twice in a row before it counts. */
+    private class Candidate(val platform: Platform, val list: Box, val page: AccessibilityNodeInfo?, val videos: Int) {
+        val seenAt = SystemClock.elapsedRealtime()
     }
 
     private var session: Session? = null
+    private var candidate: Candidate? = null
     private var gestureList: AccessibilityNodeInfo? = null
     private var gesturePlatform: Platform? = null
     private var viewerCheckQueued = false
@@ -213,6 +222,7 @@ class ReelAccessibilityService : AccessibilityService() {
 
         // Close the previous app's session first, or ending it later would wipe this gesture.
         if (session != null && session?.platform != platform) endSession()
+        if (candidate != null && candidate?.platform != platform) dropCandidate()
         if (gestureList != null && gestureList != list) swipes.discardGesture()
         gestureList = list
         gesturePlatform = platform
@@ -228,6 +238,11 @@ class ReelAccessibilityService : AccessibilityService() {
         gesturePlatform = null
 
         val byId = isViewerOpen(platform)
+        if (!byId && !platform.videosOnly) {
+            settleByShape(list, platform)
+            return@Runnable
+        }
+        candidate = null
         val resting = if (list.refresh()) PageSnap.isResting(list.box(), list.childBoxes()) else false
         // The list the app itself marks as its player needs no further proof.
         val isShortVideoFeed = resting ?: byId || list == viewerList(platform)
@@ -251,6 +266,83 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     /**
+     * For apps that don't name their video player, such as Facebook. Their news feed scrolls in the
+     * same kind of list, so a feed must come to rest on a single page twice in a row, having really
+     * changed page, before anything counts. Both swipes are then added.
+     */
+    private fun settleByShape(list: AccessibilityNodeInfo, platform: Platform) {
+        val box = list.box()
+        val boxes = if (list.refresh()) list.childBoxes() else emptyList()
+        if (!PageSnap.isSinglePage(box, boxes)) {
+            val shape = boxes.take(4).joinToString { "${percent(it.top - box.top, box)}-${percent(it.bottom - box.top, box)}%" }
+            logSwipe(platform, "ignored, not one full page: ${list.className}, ${boxes.size} children at $shape")
+            onNotVideos(list)
+            return
+        }
+        // Another list in the same app, such as the news feed after Reels, has to prove itself again.
+        val s = session?.takeIf { it.list == null || it.list == list }
+        val first = candidate?.takeIf { SystemClock.elapsedRealtime() - it.seenAt < IDLE_LIMIT_MS && it.list == box }
+        if (s == null && first == null) dropCandidate(keepGesture = true)
+
+        val page = pageIn(list)
+        val before = if (s != null) s.page else first?.page
+        val changed = if (before == null || page == null) null else before != page
+        val distance = swipes.distance
+        val wholePages = PageSnap.isWholePages(distance, box.height)
+        val detail = swipes.toString()
+        val settled = swipes.settle(box.height, changed)
+        val moved = changed == true || swipes.knowsPosition || wholePages
+        // After a miss, positions may have run on through something that was not a video.
+        val videos = if (!moved) 0 else if (s != null && s.misses > 0) settled.coerceAtMost(1) else settled
+        logSwipe(platform, "$detail, page changed: $changed, whole pages: $wholePages, session ${s != null}, counted $videos")
+
+        // A swipe that springs back ends where it began. Any other odd distance is free scrolling.
+        if (!moved && abs(distance) > box.height * 0.05f) {
+            onNotVideos(list)
+            return
+        }
+        if (s == null && (first == null || !moved)) {
+            candidate = Candidate(platform, box, page, videos)
+            return
+        }
+        if (s != null && !moved) return
+        candidate = null
+        val active = s ?: startSession(platform, byId = false)
+        active.list = list
+        active.page = page ?: active.page
+        active.pending = null
+        active.misses = 0
+        active.swipes++
+        active.lastSwipeAt = SystemClock.elapsedRealtime()
+        val total = videos + (first?.videos ?: 0)
+        if (total > 0) onNewVideos(active, total)
+    }
+
+    private fun onNotVideos(list: AccessibilityNodeInfo) {
+        val s = session
+        if (s == null) {
+            dropCandidate()
+            return
+        }
+        candidate = null
+        swipes.discardGesture()
+        val videos = s.list
+        val sameList = videos == null || videos == list
+        // Comments scroll on top of the video, which is still there. A news feed replaces it.
+        if (!sameList && videos?.refresh() == true && videos.isVisibleToUser) return
+        s.misses++
+        // Holding a finger still halfway through a swipe looks like a miss too, so allow one.
+        if (!sameList || s.misses >= 2) endSession()
+    }
+
+    private fun dropCandidate(keepGesture: Boolean = false) {
+        candidate = null
+        if (keepGesture) swipes.forgetPosition() else swipes.reset()
+    }
+
+    private fun percent(y: Int, list: Box) = if (list.height > 0) y * 100 / list.height else 0
+
+    /**
      * For apps that send no usable scroll events: notices that another item now fills the screen.
      * Not used once the app has shown that its scroll positions can be trusted.
      */
@@ -268,7 +360,9 @@ class ReelAccessibilityService : AccessibilityService() {
             return
         }
         // If this app does report scrolling, give it one more look so a swipe isn't counted twice.
-        if (s.swipes > 0 && s.pending == null) {
+        // Without a named player the same page must be there both times: news feeds redraw all the time.
+        val seenBefore = if (s.confirmedById || s.platform.videosOnly) s.pending != null else s.pending == page
+        if (s.swipes > 0 && !seenBefore) {
             s.pending = page
             return
         }
@@ -365,6 +459,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private fun endSession() {
         val s = session ?: return
         session = null
+        candidate = null
         main.removeCallbacks(sessionTick)
         main.removeCallbacks(settleGesture)
         saveTime(s)

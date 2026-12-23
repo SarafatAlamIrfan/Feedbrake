@@ -15,6 +15,8 @@ class Platform(
     val viewerIds: List<String> = emptyList(),
     val onByDefault: Boolean = true,
     val experimental: Boolean = false,
+    /** The app opens straight into its videos and has no news feed that could be mistaken for them. */
+    val videosOnly: Boolean = false,
 ) {
     override fun equals(other: Any?) = other is Platform && other.id == id
     override fun hashCode() = id.hashCode()
@@ -31,6 +33,7 @@ class Platform(
             "TIKTOK",
             "TikTok", "Videos",
             listOf("com.zhiliaoapp.musically", "com.ss.android.ugc.trill"),
+            videosOnly = true,
         )
         val YOUTUBE_SHORTS = Platform(
             "YOUTUBE_SHORTS",
