@@ -2,6 +2,10 @@
 
 Counts the short videos you watch in Instagram, TikTok, YouTube and Facebook, and stops you at the limit you set. Android 9 or newer.
 
+![Feedbrake's Today screen, the live counter over a video and the stop screen at the daily limit](docs/preview.png)
+
+*Preview of the app's screens with sample numbers.*
+
 ## Two editions
 
 | | Feedbrake | Feedbrake Lite |
