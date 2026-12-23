@@ -16,11 +16,16 @@ object ProblemLog {
     private const val KEEP = 80
     private val time = DateTimeFormatter.ofPattern("MMM d HH:mm:ss")
 
+    fun add(context: Context, what: String) = append(context, "lines", what)
+
+    /** What an app's feed reported about one swipe, to find out why a feed is not counted. */
+    fun addSwipe(context: Context, what: String) = append(context, "swipes", what)
+
     @Synchronized
-    fun add(context: Context, what: String) {
+    private fun append(context: Context, key: String, what: String) {
         val prefs = context.applicationContext.getSharedPreferences("feedbrake_log", Context.MODE_PRIVATE)
-        val lines = prefs.getString("lines", null).orEmpty().lines().filter { it.isNotEmpty() } + "${LocalDateTime.now().format(time)}  $what"
-        prefs.edit().putString("lines", lines.takeLast(KEEP).joinToString("\n")).apply()
+        val lines = prefs.getString(key, null).orEmpty().lines().filter { it.isNotEmpty() } + "${LocalDateTime.now().format(time)}  $what"
+        prefs.edit().putString(key, lines.takeLast(KEEP).joinToString("\n")).apply()
     }
 
     fun report(context: Context, version: String, state: List<String>): String = buildString {
@@ -30,6 +35,9 @@ object ProblemLog {
         appendLine()
         appendLine("Events")
         appendLine(context.getSharedPreferences("feedbrake_log", Context.MODE_PRIVATE).getString("lines", null) ?: "none")
+        appendLine()
+        appendLine("Swipes")
+        appendLine(context.getSharedPreferences("feedbrake_log", Context.MODE_PRIVATE).getString("swipes", null) ?: "none")
         if (Build.VERSION.SDK_INT >= 30) {
             appendLine()
             appendLine("How the app was closed")

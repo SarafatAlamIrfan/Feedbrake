@@ -121,7 +121,7 @@ fun SettingsScreen(
         }
         LinkRow("Another app shows a warning", "Why it happens and what to do", onOpenWarnings)
 
-        LinkRow("Share a problem report", "When tracking stopped and why, without app names or counts", onShareReport)
+        LinkRow("Share a problem report", "What went wrong and when. Leaves out the names of apps you added.", onShareReport)
 
         SectionTitle("Your data")
         LinkRow("Export", "Share your history as a CSV table", onExport)

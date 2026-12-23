@@ -76,6 +76,33 @@ class SwipeTrackerTest {
         assertEquals(1, swipe(5, 6))
     }
 
+    @Test fun `a position that never changes is not believed`() {
+        assertEquals(1, gesture(Scroll(0, 0, 0, 900), Scroll(0, 0, 0, 1100)))
+        assertEquals(1, gesture(Scroll(0, 0, 0, 900), Scroll(0, 0, 0, 1100)))
+    }
+
+    @Test fun `without position or distance a new page decides`() {
+        t.onScroll(Scroll(0, 0, 0, 0))
+        assertEquals(1, t.settle(page, pageChanged = true))
+        t.onScroll(Scroll(0, 0, 0, 0))
+        assertEquals(0, t.settle(page, pageChanged = false))
+        t.onScroll(Scroll(-1, -1, 0, 0))
+        assertEquals(0, t.settle(page))
+    }
+
+    @Test fun `a swipe that looks short counts when the page changed`() {
+        t.onScroll(Scroll(-1, -1, 0, 300))
+        assertEquals(1, t.settle(page, pageChanged = true))
+        t.onScroll(Scroll(-1, -1, 0, -300))
+        assertEquals(0, t.settle(page, pageChanged = true))
+    }
+
+    @Test fun `real positions win over a changed page`() {
+        assertEquals(1, swipe(0, 1))
+        t.onScroll(Scroll(0, 0, 0, -2000))
+        assertEquals(0, t.settle(page, pageChanged = true))
+    }
+
     @Test fun `a discarded gesture leaves no trace`() {
         swipe(0, 1)
         t.onScroll(Scroll(8, 9, 0, 900))

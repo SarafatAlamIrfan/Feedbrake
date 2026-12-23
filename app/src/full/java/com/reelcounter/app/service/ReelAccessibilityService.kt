@@ -51,12 +51,21 @@ class ReelAccessibilityService : AccessibilityService() {
         var lastTickAt = startedAt
         var unsavedMillis = 0L
         var missedChecks = 0
+
+        /** The list that holds the videos, and the item that filled the screen last time. */
+        var list: AccessibilityNodeInfo? = null
+        var page: AccessibilityNodeInfo? = null
+        /** A new page seen without a scroll, waiting to see whether the scroll is still to come. */
+        var pending: AccessibilityNodeInfo? = null
+        var counted = 0
+        var swipes = 0
     }
 
     private var session: Session? = null
     private var gestureList: AccessibilityNodeInfo? = null
     private var gesturePlatform: Platform? = null
     private var viewerCheckQueued = false
+    private var scrollsSeen = 0
     private var pausing = false
     private var turnedOffByUs = false
     private var connectedAt = 0L
@@ -196,6 +205,7 @@ class ReelAccessibilityService : AccessibilityService() {
     // --- Counting -------------------------------------------------------------------------------
 
     private fun onScrolled(event: AccessibilityEvent, platform: Platform) {
+        scrollsSeen++
         val list = event.source ?: return
         val box = list.box()
         val metrics = resources.displayMetrics
@@ -218,19 +228,95 @@ class ReelAccessibilityService : AccessibilityService() {
         gesturePlatform = null
 
         val byId = isViewerOpen(platform)
-        val isShortVideoFeed = list.refresh() &&
-            (PageSnap.isResting(list.box(), list.childBoxes()) ?: byId)
+        val resting = if (list.refresh()) PageSnap.isResting(list.box(), list.childBoxes()) else false
+        // The list the app itself marks as its player needs no further proof.
+        val isShortVideoFeed = resting ?: byId || list == viewerList(platform)
         if (!isShortVideoFeed) {
             swipes.discardGesture()
+            logSwipe(platform, "ignored, not a full-page feed: ${list.className}, ${list.childCount} children")
             return@Runnable
         }
         val s = startSession(platform, byId)
-        val newVideos = swipes.settle(list.box().height)
+        val before = s.page
+        s.list = list
+        s.page = pageIn(list) ?: s.page
+        s.pending = null
+        val changed = if (before == null || s.page == null) null else before != s.page
+        val detail = swipes.toString()
+        val newVideos = swipes.settle(list.box().height, changed)
         s.lastSwipeAt = SystemClock.elapsedRealtime()
+        s.swipes++
+        logSwipe(platform, "$detail, page changed: $changed, counted $newVideos")
         if (newVideos > 0) onNewVideos(s, newVideos)
     }
 
+    /**
+     * For apps that send no usable scroll events: notices that another item now fills the screen.
+     * Not used once the app has shown that its scroll positions can be trusted.
+     */
+    private fun lookForNewPage(s: Session) {
+        if (swipes.knowsPosition || gestureList != null) return
+        val list = viewerList(s.platform) ?: s.list?.takeIf { it.refresh() } ?: return
+        val page = pageIn(list) ?: return
+        val before = s.page
+        s.list = list
+        // Feeds swap placeholders for videos while they open.
+        val opening = SystemClock.elapsedRealtime() - s.startedAt < OPENING_MS
+        if (before == null || before == page || opening) {
+            s.page = page
+            s.pending = null
+            return
+        }
+        // If this app does report scrolling, give it one more look so a swipe isn't counted twice.
+        if (s.swipes > 0 && s.pending == null) {
+            s.pending = page
+            return
+        }
+        s.page = page
+        s.pending = null
+        s.lastSwipeAt = SystemClock.elapsedRealtime()
+        logSwipe(s.platform, "no scroll reported, page changed: true, counted 1")
+        onNewVideos(s, 1)
+    }
+
+    /** The item filling the screen. Looks through wrappers, as pagers often contain another list. */
+    private fun pageIn(list: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        var pager = list
+        var page = restingChild(list) ?: return null
+        var next = page
+        repeat(3) {
+            val isPager = next.className?.toString().orEmpty().let { "RecyclerView" in it || "Pager" in it }
+            val child = restingChild(next) ?: return page
+            if (isPager) {
+                pager = next
+                page = child
+            }
+            next = child
+        }
+        return page.takeIf { it != pager }
+    }
+
+    private fun restingChild(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val box = node.box()
+        return (0 until node.childCount.coerceAtMost(12)).firstNotNullOfOrNull { i ->
+            node.getChild(i)?.takeIf { it.isVisibleToUser && PageSnap.isResting(box, listOf(it.box())) == true }
+        }
+    }
+
+    private fun viewerList(platform: Platform): AccessibilityNodeInfo? {
+        val metrics = resources.displayMetrics
+        return viewerNodes(platform).firstOrNull {
+            it.childCount > 0 && PageSnap.isFeedSized(it.box(), metrics.widthPixels, metrics.heightPixels)
+        }
+    }
+
+    private fun logSwipe(platform: Platform, what: String) {
+        val name = if (platform in Platform.builtIn) platform.id else "added app"
+        ProblemLog.addSwipe(this, "$name: $what")
+    }
+
     private fun onNewVideos(s: Session, count: Int) {
+        s.counted += count
         store.addReels(s.platform, count)
         val settings = store.settings.value
         if (settings.haptics) Haptics.tick(this)
@@ -264,6 +350,10 @@ class ReelAccessibilityService : AccessibilityService() {
             endSession()
         }
         val s = Session(platform, byId)
+        viewerList(platform)?.let {
+            s.list = it
+            s.page = pageIn(it)
+        }
         session = s
         store.refreshDay()
         showCounter(s, store.settings.value)
@@ -278,6 +368,9 @@ class ReelAccessibilityService : AccessibilityService() {
         main.removeCallbacks(sessionTick)
         main.removeCallbacks(settleGesture)
         saveTime(s)
+        val seconds = (SystemClock.elapsedRealtime() - s.startedAt) / 1000
+        logSwipe(s.platform, "closed after $seconds s, scroll events $scrollsSeen, swipes ${s.swipes}, counted ${s.counted}, list ${s.list?.className}, by id ${s.confirmedById}")
+        scrollsSeen = 0
         gestureList = null
         swipes.reset()
         pill.hide()
@@ -295,6 +388,7 @@ class ReelAccessibilityService : AccessibilityService() {
                 s.missedChecks = 0
                 s.unsavedMillis += elapsed.coerceAtMost(MAX_TICK_GAP_MS)
                 if (s.unsavedMillis >= SAVE_EVERY_MS) saveTime(s)
+                lookForNewPage(s)
             } else if (++s.missedChecks >= 2) {
                 endSession()
                 return
@@ -317,10 +411,14 @@ class ReelAccessibilityService : AccessibilityService() {
 
     /** Content changes arrive many times a second, so look at the screen at most every 600 ms. */
     private fun queueViewerCheck() {
-        if (viewerCheckQueued || session != null) return
+        if (viewerCheckQueued) return
         viewerCheckQueued = true
         main.postDelayed({
             viewerCheckQueued = false
+            session?.let {
+                lookForNewPage(it)
+                return@postDelayed
+            }
             val front = rootInActiveWindow?.packageName?.toString()
             val platform = front?.let(store.settings.value::trackedApp)
             if (platform != null && isViewerOpen(platform)) {
@@ -329,13 +427,15 @@ class ReelAccessibilityService : AccessibilityService() {
         }, VIEWER_CHECK_MS)
     }
 
-    private fun isViewerOpen(platform: Platform): Boolean {
-        val root = rootInActiveWindow ?: return false
-        val pkg = root.packageName?.toString() ?: return false
-        if (pkg !in platform.packageNames) return false
-        return platform.viewerIds.any { id ->
-            root.findAccessibilityNodeInfosByViewId("$pkg:id/$id").any { it.isVisibleToUser }
-        }
+    private fun isViewerOpen(platform: Platform): Boolean = viewerNodes(platform).any()
+
+    private fun viewerNodes(platform: Platform): Sequence<AccessibilityNodeInfo> {
+        val root = rootInActiveWindow ?: return emptySequence()
+        val pkg = root.packageName?.toString() ?: return emptySequence()
+        if (pkg !in platform.packageNames) return emptySequence()
+        return platform.viewerIds.asSequence()
+            .flatMap { id -> root.findAccessibilityNodeInfosByViewId("$pkg:id/$id") }
+            .filter { it.isVisibleToUser }
     }
 
     // --- Output ---------------------------------------------------------------------------------
@@ -362,6 +462,7 @@ class ReelAccessibilityService : AccessibilityService() {
         private const val APP_LIST_CHECK_MS = 1_500L
         private const val SWITCH_OFF_MS = 2_500L
         private const val SETTLE_MS = 260L
+        private const val OPENING_MS = 1_500L
         private const val VIEWER_CHECK_MS = 600L
         private const val TICK_MS = 1_000L
         private const val MAX_TICK_GAP_MS = 3_000L

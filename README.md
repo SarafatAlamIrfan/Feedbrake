@@ -46,7 +46,7 @@ Test APKs land in `app/build/outputs/apk/`.
 
 1. Once only: run `scripts/create-signing-key.sh` and add the two GitHub secrets it names.
 2. Raise `versionCode` and `versionName` in `app/build.gradle.kts`.
-3. Push a tag, for example `v2.4.0`. GitHub Actions publishes both signed APKs.
+3. Push a tag, for example `v2.5.0`. GitHub Actions publishes both signed APKs.
 
 Version 1.x was signed with a throwaway debug key, so 1.x users must uninstall once before installing 2.0. Later updates install normally.
 
@@ -58,4 +58,4 @@ Version 1.x was signed with a throwaway debug key, so 1.x users must uninstall o
 - `src/full/`: accessibility service, on-screen pill, full-screen stop, Quick Settings tile.
 - `src/lite/`: usage-access reader and the monitoring service.
 
-If an app update breaks counting, check that platform's `viewerIds` in `core/Platform.kt` first.
+If an app stops being counted, ask for Settings > Share a problem report: its Swipes section shows what the app's feed reported. Then check that platform's `viewerIds` in `core/Platform.kt` first.

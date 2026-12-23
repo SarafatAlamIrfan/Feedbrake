@@ -29,6 +29,11 @@ class SwipeTracker {
     private var current: Int? = null
     private var furthest = 0
 
+    /** Some apps always report the same position. Only believe positions once they have changed. */
+    var knowsPosition = false
+        private set
+    private var restedAt = UNKNOWN
+
     fun onScroll(scroll: Scroll) {
         events++
         if (scroll.from >= 0) {
@@ -47,18 +52,37 @@ class SwipeTracker {
         }
     }
 
-    /** Call once the feed is at rest. Returns the number of videos not seen before in this session. */
-    fun settle(pageHeight: Int): Int {
+    /**
+     * Call once the feed is at rest. Returns the number of videos not seen before in this session.
+     * [pageChanged] says whether a different item fills the screen than before, null if unknown. It
+     * decides when the app reports neither a position nor a distance.
+     */
+    fun settle(pageHeight: Int, pageChanged: Boolean? = null): Int {
         if (events == 0) return 0
+        if (lastFrom != UNKNOWN) {
+            if (firstFrom != lastFrom || (restedAt != UNKNOWN && restedAt != lastFrom)) knowsPosition = true
+            restedAt = lastFrom
+            if (!knowsPosition && current == null) {
+                // Remember where this started, in case positions turn out to be real.
+                current = lastFrom
+                furthest = if (sumDy < 0) maxOf(firstFrom, firstTo) else lastFrom
+            }
+        }
         val sideways = deltasKnown && abs(sumDx) > abs(sumDy)
         val result = when {
             sideways -> 0
-            lastFrom != UNKNOWN -> settleByPosition()
-            else -> settleByDistance(pageHeight)
+            lastFrom != UNKNOWN && knowsPosition -> settleByPosition()
+            sumDy != 0L -> settleByDistance(pageHeight, pageChanged)
+            // Lists also report "scrolled by nothing" when their content is laid out again.
+            deltasKnown || lastFrom != UNKNOWN -> if (pageChanged == true) 1 else 0
+            else -> if (pageChanged == false) 0 else 1
         }
         discardGesture()
         return result
     }
+
+    /** For the problem report. */
+    override fun toString() = "events $events, position $firstFrom to $lastFrom, moved ${if (deltasKnown) "$sumDx,$sumDy" else "unknown"}"
 
     /** Forget the gesture in progress but keep the position in the feed. */
     fun discardGesture() {
@@ -76,6 +100,8 @@ class SwipeTracker {
     fun reset() {
         discardGesture()
         current = null
+        knowsPosition = false
+        restedAt = UNKNOWN
     }
 
     /** Only videos past the furthest one count, so going back, however far, is never counted again. */
@@ -94,10 +120,11 @@ class SwipeTracker {
         return if (jumped) new.coerceAtMost(1) else new
     }
 
-    private fun settleByDistance(pageHeight: Int): Int = when {
-        !deltasKnown -> 1
-        sumDy <= 0 || pageHeight <= 0 -> 0
-        else -> (sumDy.toFloat() / pageHeight).roundToInt().coerceAtMost(MAX_JUMP)
+    private fun settleByDistance(pageHeight: Int, pageChanged: Boolean?): Int {
+        if (sumDy < 0 || pageHeight <= 0) return 0
+        val pages = (sumDy.toFloat() / pageHeight).roundToInt().coerceAtMost(MAX_JUMP)
+        // Android may skip some scroll events, which makes a full swipe look short.
+        return if (pageChanged == true) maxOf(pages, 1) else pages
     }
 
     private companion object {
