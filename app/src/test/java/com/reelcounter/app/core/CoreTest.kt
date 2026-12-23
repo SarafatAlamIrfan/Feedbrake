@@ -22,6 +22,23 @@ class PageSnapTest {
         assertEquals(false, PageSnap.isResting(list, (0..9).map { Box(0, it * 220, 1080, it * 220 + 220) }))
     }
 
+    @Test fun `a single page is a video, a lined-up post is not`() {
+        val screen = Box(0, 0, 1080, 2000)
+        assertTrue(PageSnap.isSinglePage(screen, listOf(Box(0, 0, 1080, 2000))))
+        assertTrue(PageSnap.isSinglePage(screen, listOf(Box(0, 0, 1080, 1750), Box(0, 2000, 1080, 4000))))
+        // The next post shows below, or the post is taller than the screen.
+        assertFalse(PageSnap.isSinglePage(screen, listOf(Box(0, 0, 1080, 1700), Box(0, 1700, 1080, 2600))))
+        assertFalse(PageSnap.isSinglePage(screen, listOf(Box(0, 0, 1080, 2500))))
+        assertFalse(PageSnap.isSinglePage(screen, emptyList()))
+    }
+
+    @Test fun `video pages move by whole screens`() {
+        assertTrue(PageSnap.isWholePages(2000, 2000))
+        assertTrue(PageSnap.isWholePages(-4050, 2000))
+        assertFalse(PageSnap.isWholePages(2700, 2000))
+        assertFalse(PageSnap.isWholePages(0, 2000))
+    }
+
     @Test fun `unknown without children`() = assertNull(PageSnap.isResting(list, emptyList()))
 
     @Test fun `half height sheet is not feed sized`() {

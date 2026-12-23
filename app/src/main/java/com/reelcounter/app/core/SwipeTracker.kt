@@ -34,6 +34,9 @@ class SwipeTracker {
         private set
     private var restedAt = UNKNOWN
 
+    /** How far the gesture in progress moved the feed up or down, in pixels. */
+    val distance: Long get() = sumDy
+
     fun onScroll(scroll: Scroll) {
         events++
         if (scroll.from >= 0) {
@@ -99,6 +102,11 @@ class SwipeTracker {
     /** Start a fresh session. */
     fun reset() {
         discardGesture()
+        forgetPosition()
+    }
+
+    /** Forget where the feed was, but keep the gesture in progress. */
+    fun forgetPosition() {
         current = null
         knowsPosition = false
         restedAt = UNKNOWN
