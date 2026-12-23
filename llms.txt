@@ -1,0 +1,22 @@
+# Feedbrake
+
+> Free Android app that counts the Reels, Shorts and TikToks you watch and stops you at your own daily limit. No ads, no account, open source.
+
+Feedbrake is an Android app by Sarafat Alam Irfan. It is not in the Play Store and there is no iPhone version. It needs Android 9 or newer.
+
+There are two editions:
+
+- Feedbrake counts every short video in Instagram, TikTok, YouTube, Facebook and apps the user adds. At the limit it shows a full-screen stop. It needs the accessibility permission.
+- Feedbrake Lite measures minutes per app and sends a notification at the limit. It needs usage access and has no accessibility service.
+
+Neither edition has internet permission, ads or accounts.
+
+## Pages
+
+- [Home and downloads](https://feedbrake.pages.dev/): features, setup steps by phone brand, questions
+- [How to limit Reels, Shorts and TikTok on Android](https://feedbrake.pages.dev/guides/limit-short-videos-android/): Five ways to cap short videos on Android, what each one really does at the limit, and which to pick.
+- [Accessibility permission keeps turning off on Android](https://feedbrake.pages.dev/guides/accessibility-turns-off-android/): Why Android switches an app's accessibility service off, and the settings that stop it on vivo, Xiaomi, Oppo and Samsung.
+- [App won't open because an accessibility service is on](https://feedbrake.pages.dev/guides/app-wont-open-accessibility-service/): Why banking and payment apps refuse to open, how to find the service they object to, and what to do safely.
+- [Privacy](https://feedbrake.pages.dev/privacy/): what is stored and where
+- [Source code](https://github.com/SarafatAlamIrfan/Feedbrake)
+- [Releases](https://github.com/SarafatAlamIrfan/Feedbrake/releases)

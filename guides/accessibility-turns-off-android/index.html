@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Accessibility permission keeps turning off on Android</title>
+<meta name="description" content="Why Android switches an app’s accessibility service off, and the settings that stop it on vivo, Xiaomi, Oppo and Samsung.">
+<meta name="author" content="Sarafat Alam Irfan">
+<meta name="robots" content="index,follow,max-image-preview:large,max-snippet:-1">
+<link rel="canonical" href="https://feedbrake.pages.dev/guides/accessibility-turns-off-android/">
+<meta property="og:site_name" content="Feedbrake">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Accessibility permission keeps turning off on Android">
+<meta property="og:description" content="Why Android switches an app’s accessibility service off, and the settings that stop it on vivo, Xiaomi, Oppo and Samsung.">
+<meta property="og:url" content="https://feedbrake.pages.dev/guides/accessibility-turns-off-android/">
+<meta property="og:image" content="https://feedbrake.pages.dev/preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffc400">
+<link rel="icon" href="../../icon.svg" type="image/svg+xml">
+<link rel="preload" href="../../overpass.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="../../page.css">
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [{"@type": "Person", "@id": "https://feedbrake.pages.dev/#author", "name": "Sarafat Alam Irfan", "url": "https://github.com/SarafatAlamIrfan"}, {"@type": "TechArticle", "@id": "https://feedbrake.pages.dev/guides/accessibility-turns-off-android/", "url": "https://feedbrake.pages.dev/guides/accessibility-turns-off-android/", "headline": "Accessibility permission keeps turning off on Android", "description": "Why Android switches an app's accessibility service off, and the settings that stop it on vivo, Xiaomi, Oppo and Samsung.", "datePublished": "2026-12-23", "dateModified": "2026-12-23", "inLanguage": "en", "author": {"@id": "https://feedbrake.pages.dev/#author"}, "image": "https://feedbrake.pages.dev/preview.png", "isPartOf": {"@type": "WebSite", "@id": "https://feedbrake.pages.dev/#site", "name": "Feedbrake", "url": "https://feedbrake.pages.dev/"}}, {"@type": "BreadcrumbList", "itemListElement": [{"@type": "ListItem", "position": 1, "name": "Feedbrake", "item": "https://feedbrake.pages.dev/"}, {"@type": "ListItem", "position": 2, "name": "Accessibility permission keeps turning off on Android", "item": "https://feedbrake.pages.dev/guides/accessibility-turns-off-android/"}]}]}</script>
+</head>
+<body>
+<header><div class="w"><a class="brand" href="../../"><img src="../../icon.svg" alt="" width="38" height="38">Feedbrake</a>
+<h1>Accessibility permission keeps turning off on Android</h1><p>There are two usual causes: Android blocked the switch for an app you installed from a file, or your phone closed the app in the background.</p><p class="by">By Sarafat Alam Irfan, who makes Feedbrake. Updated 23 December 2026.</p></div></header>
+<main><div class="w">
+<h2>First, check which one you have</h2>
+<ul><li><b>You see “Restricted setting” or the switch is grey:</b> Android is blocking it. See the next section.</li><li><b>It worked, then stopped after a while or after Clear all:</b> your phone closed the app. Skip to keeping it running.</li></ul>
+<h2>Allow a “Restricted setting”</h2>
+<p>Since Android 13, apps installed from a file can’t use accessibility until you allow it.</p>
+<ol><li>Try the switch once, so Android shows its message. Close the message.</li><li>Open the app’s info page: hold its icon and tap App info.</li><li>Tap the three dots in the corner, then Allow restricted settings. On some phones it’s at the bottom of the page.</li><li>Confirm, then try the switch again.</li></ol>
+<p>If the three dots are missing, repeat step 1. They only appear after Android has blocked the app once. Only do this for apps you trust, because accessibility access is powerful.</p>
+<h2>Stop your phone from closing the app</h2>
+<h3>vivo and iQOO (OriginOS, Funtouch OS)</h3><ul><li>Turn on Autostart for the app.</li><li>In Battery settings, allow high background power use.</li><li>Open recent apps, pull the app’s card down and tap the lock. On the iQOO we tested, Clear all stopped the app even with Autostart on.</li></ul>
+<h3>Xiaomi, Redmi and POCO (HyperOS, MIUI)</h3><ul><li>Turn on Autostart.</li><li>In app info, set Battery saver to No restrictions.</li></ul>
+<h3>Oppo, realme and OnePlus</h3><ul><li>In app info, open Battery usage.</li><li>Allow auto launch and background activity.</li></ul>
+<h3>Samsung (One UI)</h3><ul><li>In app info, open Battery and choose Unrestricted.</li></ul>
+<p>Menu names change between versions. If you can’t find one, search for the app’s name in Settings.</p>
+<h2>The switch turns off the moment you turn it on</h2>
+<p>We saw this on an iQOO phone while making Feedbrake. In our case, the app was changing its own service settings while the Settings page was still open, and the phone switched it off again. Waiting until Settings was closed fixed it. If another app does this to you, its developer may need to make the same change, so send them this page.</p>
+<h2>Still turning off?</h2>
+<p>Android’s Advanced Protection can block accessibility for apps that aren’t accessibility tools. Check whether you have it on. If you use Feedbrake, share a problem report from its Settings and send it with the <a href="../../#feedback">feedback form</a>.</p>
+<div class="get"><h2>Count videos instead of minutes</h2><p>Feedbrake counts the short videos you watch and stops you at your limit. Free, for Android 9 or newer.</p><a class="btn" href="../../#choose">See both versions</a></div>
+</div></main>
+<footer><div class="w"><a href="../../">Feedbrake</a><a href="../../#guides">Guides</a><a href="../../privacy/">Privacy</a><a href="https://github.com/SarafatAlamIrfan/Feedbrake">Source code</a></div></footer>
+</body>
+</html>

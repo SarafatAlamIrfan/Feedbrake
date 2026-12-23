@@ -1,0 +1,21 @@
+@font-face{font-family:Overpass;src:url(overpass.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light;--sign:#ffc400;--ink:#17191a;--stop:#c8281a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;color:var(--ink);background:#fff;font:400 18px/1.6 Overpass,"Segoe UI",Roboto,sans-serif}
+a{color:inherit;text-underline-offset:3px}:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+header,main,footer{padding-inline:max(5vw,20px)}
+header{background:var(--sign);padding-block:24px clamp(36px,6vw,72px)}
+.w{max-width:780px;margin:auto}
+.brand{display:inline-flex;align-items:center;gap:12px;font-weight:900;font-size:21px;text-decoration:none;min-height:44px}
+.brand img{width:38px;height:38px}
+h1{font-weight:900;font-size:clamp(34px,5.4vw,56px);line-height:1.06;letter-spacing:-.02em;margin:clamp(28px,5vw,56px) 0 16px;text-wrap:balance}
+header p{margin:0;font-size:20px;max-width:58ch}header .by{font-size:15px;margin-top:18px}
+main{padding-block:clamp(32px,5vw,56px)}
+h2{font-size:30px;font-weight:900;line-height:1.15;letter-spacing:-.01em;margin:48px 0 12px}h2:first-child{margin-top:0}
+h3{font-size:21px;margin:28px 0 6px}p,ul,ol{margin:0 0 16px}li{margin-bottom:8px;padding-left:4px}
+.scroll{overflow-x:auto;margin:20px 0 28px}table{border-collapse:collapse;width:100%;min-width:620px;font-size:16px;line-height:1.4}
+th,td{text-align:left;vertical-align:top;padding:12px 16px 12px 0;border-bottom:2px solid #d9dcdd}thead th{border-color:var(--ink)}
+@media(max-width:640px){table{min-width:0}thead{display:none}tr,th,td{display:block}tr{padding:16px 0;border-bottom:2px solid #d9dcdd}th,td{border:0;padding:0}tbody th{font-size:19px;margin-bottom:6px}td{margin-top:6px}td::before{content:attr(data-l) ": ";font-weight:700}}
+.get{background:var(--sign);border-radius:18px;padding:28px;margin-top:52px}.get h2{margin:0 0 8px}
+.btn{display:inline-flex;align-items:center;min-height:52px;padding:8px 24px;border-radius:10px;background:var(--ink);color:#fff;font-weight:700;text-decoration:none}
+footer{background:var(--ink);color:#fff;padding-block:32px}footer .w{display:flex;flex-wrap:wrap;gap:10px 26px}
