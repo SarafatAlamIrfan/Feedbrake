@@ -109,4 +109,45 @@ class SwipeTrackerTest {
         t.discardGesture()
         assertEquals(1, swipe(1, 2))
     }
+
+    private fun land(from: Int, to: Int): Landing {
+        swipe(from, to)
+        return t.landing
+    }
+
+    @Test fun `a skipped video can still be watched later, a watched one cannot`() {
+        assertEquals(Landing.NEW, land(0, 1))
+        t.markWatched()
+        assertEquals(Landing.NEW, land(1, 4))
+        t.markWatched()
+        gesture(Scroll(3, 4, 0, -900), Scroll(3, 3, 0, -1100))
+        assertEquals(Landing.NEW, t.landing)
+        gesture(Scroll(1, 2, 0, -900), Scroll(1, 1, 0, -3000))
+        assertEquals(Landing.SEEN, t.landing)
+        assertEquals(Landing.SEEN, land(1, 4))
+    }
+
+    @Test fun `springing back or sliding sideways stays on the same video`() {
+        swipe(0, 1)
+        gesture(Scroll(1, 2, 0, 300), Scroll(1, 1, 0, -300))
+        assertEquals(Landing.SAME, t.landing)
+        gesture(Scroll(0, 1, 500, 0), Scroll(1, 1, 580, 0))
+        assertEquals(Landing.SAME, t.landing)
+    }
+
+    @Test fun `going back without positions leaves the video`() {
+        gesture(Scroll(-1, -1, 0, 2000))
+        assertEquals(Landing.NEW, t.landing)
+        gesture(Scroll(-1, -1, 0, -2000))
+        assertEquals(Landing.SEEN, t.landing)
+    }
+
+    @Test fun `a refreshed feed starts with an unwatched video`() {
+        repeat(4) {
+            swipe(it, it + 1)
+            t.markWatched()
+        }
+        gesture(Scroll(0, 0, 0, -8000))
+        assertEquals(Landing.NEW, t.landing)
+    }
 }

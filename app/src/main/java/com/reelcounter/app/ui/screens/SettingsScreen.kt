@@ -60,6 +60,7 @@ fun SettingsScreen(
         SectionTitle("Daily limit")
         if (Edition.metric == Metric.REELS) {
             Stepper(settings.reelLimit, "${settings.reelLimit} videos", step = 5, max = 300) { v -> onChange { it.copy(reelLimit = v) } }
+            Muted("A video counts once you have watched it for 3 seconds.", Modifier.padding(horizontal = ScreenPadding))
         } else {
             Stepper(settings.minuteLimit, formatMinutes(settings.minuteLimit), step = 5, max = 300) { v -> onChange { it.copy(minuteLimit = v) } }
         }

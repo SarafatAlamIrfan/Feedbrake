@@ -10,7 +10,7 @@ Counts the short videos you watch in Instagram, TikTok, YouTube and Facebook, an
 
 | | Feedbrake | Feedbrake Lite |
 |---|---|---|
-| Measures | Every video, plus time in the short-video feed | Time in the whole app |
+| Measures | Every video watched for 3 seconds or more, plus time in the short-video feed | Time in the whole app |
 | At your limit | Full-screen stop, notification or nothing | Notification or nothing |
 | Live counter | On-screen pill, notification or both | Notification |
 | Special permission | Accessibility | Usage access |

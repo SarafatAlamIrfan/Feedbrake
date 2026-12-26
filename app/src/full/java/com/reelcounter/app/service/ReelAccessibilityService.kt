@@ -12,6 +12,7 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import com.reelcounter.app.core.Box
 import com.reelcounter.app.core.BrakePolicy
+import com.reelcounter.app.core.Landing
 import com.reelcounter.app.core.PageSnap
 import com.reelcounter.app.core.Platform
 import com.reelcounter.app.core.Scroll
@@ -58,6 +59,9 @@ class ReelAccessibilityService : AccessibilityService() {
         var page: AccessibilityNodeInfo? = null
         /** A new page seen without a scroll, waiting to see whether the scroll is still to come. */
         var pending: AccessibilityNodeInfo? = null
+        var pendingSince = 0L
+        /** When the video on screen came to rest, while it still has to be watched long enough. */
+        var arrivedAt: Long? = null
         var counted = 0
         var swipes = 0
         /** Times in a row this list stopped somewhere a video feed would not. */
@@ -65,7 +69,13 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     /** A feed that looked like videos once. It has to do so twice in a row before it counts. */
-    private class Candidate(val platform: Platform, val list: Box, val page: AccessibilityNodeInfo?, val videos: Int) {
+    private class Candidate(
+        val platform: Platform,
+        val list: Box,
+        val page: AccessibilityNodeInfo?,
+        val isNew: Boolean,
+        val landedAt: Long,
+    ) {
         val seenAt = SystemClock.elapsedRealtime()
     }
 
@@ -73,6 +83,8 @@ class ReelAccessibilityService : AccessibilityService() {
     private var candidate: Candidate? = null
     private var gestureList: AccessibilityNodeInfo? = null
     private var gesturePlatform: Platform? = null
+    private var gestureStartedAt = 0L
+    private var lastScrollAt = 0L
     private var viewerCheckQueued = false
     private var scrollsSeen = 0
     private var pausing = false
@@ -224,6 +236,10 @@ class ReelAccessibilityService : AccessibilityService() {
         if (session != null && session?.platform != platform) endSession()
         if (candidate != null && candidate?.platform != platform) dropCandidate()
         if (gestureList != null && gestureList != list) swipes.discardGesture()
+        lastScrollAt = SystemClock.elapsedRealtime()
+        if (gestureList == null) gestureStartedAt = lastScrollAt
+        // The video may be on its way out. Whether it was depends on where this swipe ends.
+        main.removeCallbacks(countWatched)
         gestureList = list
         gesturePlatform = platform
         swipes.onScroll(Scroll(event.fromIndex, event.toIndex, event.scrollDeltaX, event.scrollDeltaY))
@@ -236,11 +252,15 @@ class ReelAccessibilityService : AccessibilityService() {
         val platform = gesturePlatform ?: return@Runnable
         gestureList = null
         gesturePlatform = null
+        settle(list, platform)
+        session?.let(::waitUntilWatched)
+    }
 
+    private fun settle(list: AccessibilityNodeInfo, platform: Platform) {
         val byId = isViewerOpen(platform)
         if (!byId && !platform.videosOnly) {
             settleByShape(list, platform)
-            return@Runnable
+            return
         }
         candidate = null
         val resting = if (list.refresh()) PageSnap.isResting(list.box(), list.childBoxes()) else false
@@ -249,7 +269,7 @@ class ReelAccessibilityService : AccessibilityService() {
         if (!isShortVideoFeed) {
             swipes.discardGesture()
             logSwipe(platform, "ignored, not a full-page feed: ${list.className}, ${list.childCount} children")
-            return@Runnable
+            return
         }
         val s = startSession(platform, byId)
         val before = s.page
@@ -258,17 +278,63 @@ class ReelAccessibilityService : AccessibilityService() {
         s.pending = null
         val changed = if (before == null || s.page == null) null else before != s.page
         val detail = swipes.toString()
-        val newVideos = swipes.settle(list.box().height, changed)
+        swipes.settle(list.box().height, changed)
         s.lastSwipeAt = SystemClock.elapsedRealtime()
         s.swipes++
-        logSwipe(platform, "$detail, page changed: $changed, counted $newVideos")
-        if (newVideos > 0) onNewVideos(s, newVideos)
+        logSwipe(platform, "$detail, page changed: $changed, ${swipes.landing}${leftAfter(s)}")
+        onLanded(s, lastScrollAt)
+    }
+
+    // --- Watched long enough? -------------------------------------------------------------------
+
+    /** A video counts once it has been on screen for [WATCH_MS]. One that is skipped never does. */
+    private fun onLanded(s: Session, at: Long) {
+        when (swipes.landing) {
+            Landing.NEW -> s.arrivedAt = at
+            Landing.SEEN -> s.arrivedAt = null
+            Landing.SAME -> Unit
+        }
+    }
+
+    private fun waitUntilWatched(s: Session) {
+        main.removeCallbacks(countWatched)
+        val since = s.arrivedAt ?: return
+        main.postDelayed(countWatched, (since + WATCH_MS - SystemClock.elapsedRealtime()).coerceAtLeast(0))
+    }
+
+    private val countWatched = object : Runnable {
+        override fun run() {
+            val s = session ?: return
+            if (s.arrivedAt == null) return
+            if (!isStillWatching(s, SystemClock.elapsedRealtime()) || hasLeftPage(s)) {
+                // Look again shortly. If it really is gone, the session ends or the new page is noticed.
+                main.postDelayed(this, VIEWER_CHECK_MS)
+                return
+            }
+            s.arrivedAt = null
+            swipes.markWatched()
+            logSwipe(s.platform, "watched ${WATCH_MS / 1000} s, counted 1")
+            onNewVideo(s)
+        }
+    }
+
+    /** For apps that report no usable scrolling, where [lookForNewPage] may not have noticed yet. */
+    private fun hasLeftPage(s: Session): Boolean {
+        if (swipes.knowsPosition || !(s.confirmedById || s.platform.videosOnly)) return false
+        val list = viewerList(s.platform) ?: s.list?.takeIf { it.refresh() } ?: return false
+        val page = pageIn(list) ?: return false
+        return s.page != null && page != s.page
+    }
+
+    private fun leftAfter(s: Session): String {
+        val since = s.arrivedAt ?: return ""
+        return if (swipes.landing == Landing.SAME) "" else ", skipped one after ${gestureStartedAt - since} ms"
     }
 
     /**
      * For apps that don't name their video player, such as Facebook. Their news feed scrolls in the
      * same kind of list, so a feed must come to rest on a single page twice in a row, having really
-     * changed page, before anything counts. Both swipes are then added.
+     * changed page, before anything counts. The first video is then added if it was watched.
      */
     private fun settleByShape(list: AccessibilityNodeInfo, platform: Platform) {
         val box = list.box()
@@ -290,11 +356,12 @@ class ReelAccessibilityService : AccessibilityService() {
         val distance = swipes.distance
         val wholePages = PageSnap.isWholePages(distance, box.height)
         val detail = swipes.toString()
-        val settled = swipes.settle(box.height, changed)
+        val firstWatched = s == null && first?.isNew == true && gestureStartedAt - first.landedAt >= WATCH_MS
+        if (firstWatched) swipes.markWatched()
+        swipes.settle(box.height, changed)
         val moved = changed == true || swipes.knowsPosition || wholePages
-        // After a miss, positions may have run on through something that was not a video.
-        val videos = if (!moved) 0 else if (s != null && s.misses > 0) settled.coerceAtMost(1) else settled
-        logSwipe(platform, "$detail, page changed: $changed, whole pages: $wholePages, session ${s != null}, counted $videos")
+        val left = s?.let(::leftAfter).orEmpty()
+        logSwipe(platform, "$detail, page changed: $changed, whole pages: $wholePages, session ${s != null}, ${swipes.landing}$left")
 
         // A swipe that springs back ends where it began. Any other odd distance is free scrolling.
         if (!moved && abs(distance) > box.height * 0.05f) {
@@ -302,7 +369,7 @@ class ReelAccessibilityService : AccessibilityService() {
             return
         }
         if (s == null && (first == null || !moved)) {
-            candidate = Candidate(platform, box, page, videos)
+            candidate = Candidate(platform, box, page, moved && swipes.landing == Landing.NEW, lastScrollAt)
             return
         }
         if (s != null && !moved) return
@@ -314,8 +381,8 @@ class ReelAccessibilityService : AccessibilityService() {
         active.misses = 0
         active.swipes++
         active.lastSwipeAt = SystemClock.elapsedRealtime()
-        val total = videos + (first?.videos ?: 0)
-        if (total > 0) onNewVideos(active, total)
+        if (firstWatched) onNewVideo(active)
+        onLanded(active, lastScrollAt)
     }
 
     private fun onNotVideos(list: AccessibilityNodeInfo) {
@@ -364,13 +431,16 @@ class ReelAccessibilityService : AccessibilityService() {
         val seenBefore = if (s.confirmedById || s.platform.videosOnly) s.pending != null else s.pending == page
         if (s.swipes > 0 && !seenBefore) {
             s.pending = page
+            s.pendingSince = SystemClock.elapsedRealtime()
             return
         }
+        val now = SystemClock.elapsedRealtime()
         s.page = page
+        s.arrivedAt = if (s.pending != null) s.pendingSince else now
         s.pending = null
-        s.lastSwipeAt = SystemClock.elapsedRealtime()
-        logSwipe(s.platform, "no scroll reported, page changed: true, counted 1")
-        onNewVideos(s, 1)
+        s.lastSwipeAt = now
+        logSwipe(s.platform, "no scroll reported, page changed: true")
+        waitUntilWatched(s)
     }
 
     /** The item filling the screen. Looks through wrappers, as pagers often contain another list. */
@@ -409,9 +479,9 @@ class ReelAccessibilityService : AccessibilityService() {
         ProblemLog.addSwipe(this, "$name: $what")
     }
 
-    private fun onNewVideos(s: Session, count: Int) {
-        s.counted += count
-        store.addReels(s.platform, count)
+    private fun onNewVideo(s: Session) {
+        s.counted++
+        store.addReels(s.platform, 1)
         val settings = store.settings.value
         if (settings.haptics) Haptics.tick(this)
         showCounter(s, settings)
@@ -462,6 +532,7 @@ class ReelAccessibilityService : AccessibilityService() {
         candidate = null
         main.removeCallbacks(sessionTick)
         main.removeCallbacks(settleGesture)
+        main.removeCallbacks(countWatched)
         saveTime(s)
         val seconds = (SystemClock.elapsedRealtime() - s.startedAt) / 1000
         logSwipe(s.platform, "closed after $seconds s, scroll events $scrollsSeen, swipes ${s.swipes}, counted ${s.counted}, list ${s.list?.className}, by id ${s.confirmedById}")
@@ -557,6 +628,8 @@ class ReelAccessibilityService : AccessibilityService() {
         private const val APP_LIST_CHECK_MS = 1_500L
         private const val SWITCH_OFF_MS = 2_500L
         private const val SETTLE_MS = 260L
+        /** How long a video must stay on screen before it counts as watched. */
+        private const val WATCH_MS = 3_000L
         private const val OPENING_MS = 1_500L
         private const val VIEWER_CHECK_MS = 600L
         private const val TICK_MS = 1_000L
