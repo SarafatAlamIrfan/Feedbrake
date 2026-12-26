@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
@@ -120,7 +121,12 @@ class ReelAccessibilityService : AccessibilityService() {
             return
         }
         val platform = settings.trackedApp(pkg) ?: return
-        if (event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) onScrolled(event, platform) else queueViewerCheck()
+        when {
+            event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED -> onScrolled(event, platform)
+            // Without a named player there is nothing to look for, so leave the app alone. Every look
+            // interrupts it, and a news feed changes many times a second while posts load.
+            session != null || platform.viewerIds.isNotEmpty() -> queueViewerCheck()
+        }
     }
 
     override fun onInterrupt() = Unit
@@ -200,7 +206,7 @@ class ReelAccessibilityService : AccessibilityService() {
      */
     private val sendAppListAfterSettings = object : Runnable {
         override fun run() {
-            val front = rootInActiveWindow?.packageName?.toString()
+            val front = frontWindow()?.packageName?.toString()
             if (front == null || "settings" in front) {
                 main.postDelayed(this, APP_LIST_CHECK_MS)
                 return
@@ -227,7 +233,7 @@ class ReelAccessibilityService : AccessibilityService() {
 
     private fun onScrolled(event: AccessibilityEvent, platform: Platform) {
         scrollsSeen++
-        val list = event.source ?: return
+        val list = event.sourceOnly() ?: return
         val box = list.box()
         val metrics = resources.displayMetrics
         if (!PageSnap.isFeedSized(box, metrics.widthPixels, metrics.heightPixels)) return
@@ -463,7 +469,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private fun restingChild(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val box = node.box()
         return (0 until node.childCount.coerceAtMost(12)).firstNotNullOfOrNull { i ->
-            node.getChild(i)?.takeIf { it.isVisibleToUser && PageSnap.isResting(box, listOf(it.box())) == true }
+            node.childOnly(i)?.takeIf { it.isVisibleToUser && PageSnap.isResting(box, listOf(it.box())) == true }
         }
     }
 
@@ -565,7 +571,7 @@ class ReelAccessibilityService : AccessibilityService() {
 
     private fun isStillWatching(s: Session, now: Long): Boolean {
         if (!getSystemService(PowerManager::class.java).isInteractive) return false
-        val front = rootInActiveWindow?.packageName?.toString() ?: return false
+        val front = frontWindow()?.packageName?.toString() ?: return false
         if (front !in s.platform.packageNames) return false
         return if (s.confirmedById) isViewerOpen(s.platform) else now - s.lastSwipeAt < IDLE_LIMIT_MS
     }
@@ -585,7 +591,7 @@ class ReelAccessibilityService : AccessibilityService() {
                 lookForNewPage(it)
                 return@postDelayed
             }
-            val front = rootInActiveWindow?.packageName?.toString()
+            val front = frontWindow()?.packageName?.toString()
             val platform = front?.let(store.settings.value::trackedApp)
             if (platform != null && isViewerOpen(platform)) {
                 startSession(platform, byId = true)
@@ -596,7 +602,8 @@ class ReelAccessibilityService : AccessibilityService() {
     private fun isViewerOpen(platform: Platform): Boolean = viewerNodes(platform).any()
 
     private fun viewerNodes(platform: Platform): Sequence<AccessibilityNodeInfo> {
-        val root = rootInActiveWindow ?: return emptySequence()
+        if (platform.viewerIds.isEmpty()) return emptySequence()
+        val root = frontWindow() ?: return emptySequence()
         val pkg = root.packageName?.toString() ?: return emptySequence()
         if (pkg !in platform.packageNames) return emptySequence()
         return platform.viewerIds.asSequence()
@@ -615,6 +622,18 @@ class ReelAccessibilityService : AccessibilityService() {
         endSession()
     }
 
+    // Android normally makes the app describe everything around an item as well, on the same thread
+    // that draws its screen. These ask for the one item only. Older versions don't offer that.
+
+    private fun frontWindow(): AccessibilityNodeInfo? =
+        if (Build.VERSION.SDK_INT >= 33) getRootInActiveWindow(NO_PREFETCH) else rootInActiveWindow
+
+    private fun AccessibilityEvent.sourceOnly(): AccessibilityNodeInfo? =
+        if (Build.VERSION.SDK_INT >= 33) getSource(NO_PREFETCH) else source
+
+    private fun AccessibilityNodeInfo.childOnly(index: Int): AccessibilityNodeInfo? =
+        if (Build.VERSION.SDK_INT >= 33) getChild(index, NO_PREFETCH) else getChild(index)
+
     private fun AccessibilityNodeInfo.box(): Box {
         val r = Rect()
         getBoundsInScreen(r)
@@ -622,9 +641,10 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     private fun AccessibilityNodeInfo.childBoxes(): List<Box> =
-        (0 until childCount.coerceAtMost(12)).mapNotNull { getChild(it)?.box() }
+        (0 until childCount.coerceAtMost(12)).mapNotNull { childOnly(it)?.box() }
 
     companion object {
+        private const val NO_PREFETCH = 0
         private const val APP_LIST_CHECK_MS = 1_500L
         private const val SWITCH_OFF_MS = 2_500L
         private const val SETTLE_MS = 260L
