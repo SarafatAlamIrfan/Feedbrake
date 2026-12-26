@@ -32,6 +32,14 @@ class PageSnapTest {
         assertFalse(PageSnap.isSinglePage(screen, emptyList()))
     }
 
+    @Test fun `only an obvious news feed is called one`() {
+        val screen = Box(0, 0, 1080, 2000)
+        assertTrue(PageSnap.isPlainFeed(screen, listOf(Box(0, -300, 1080, 700), Box(0, 700, 1080, 1900))))
+        assertFalse(PageSnap.isPlainFeed(screen, listOf(Box(0, 0, 1080, 2000))))
+        assertFalse(PageSnap.isPlainFeed(screen, listOf(Box(0, 700, 1080, 1000))))
+        assertFalse(PageSnap.isPlainFeed(screen, emptyList()))
+    }
+
     @Test fun `video pages move by whole screens`() {
         assertTrue(PageSnap.isWholePages(2000, 2000))
         assertTrue(PageSnap.isWholePages(-4050, 2000))

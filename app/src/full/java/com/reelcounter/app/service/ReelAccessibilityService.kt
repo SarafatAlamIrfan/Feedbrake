@@ -343,11 +343,19 @@ class ReelAccessibilityService : AccessibilityService() {
      * changed page, before anything counts. The first video is then added if it was watched.
      */
     private fun settleByShape(list: AccessibilityNodeInfo, platform: Platform) {
+        val onScreen = list.refresh()
         val box = list.box()
-        val boxes = if (list.refresh()) list.childBoxes() else emptyList()
+        // Most scrolling here is the news feed. Recognise that without making the app describe its posts.
+        val glance = if (onScreen) list.glanceAtChildren() else emptyList()
+        if (PageSnap.isPlainFeed(box, glance) && !PageSnap.isWholePages(swipes.distance, box.height)) {
+            logSwipe(platform, "ignored, a feed of posts: ${list.className}, ${glance.size} children")
+            onNotVideos(list)
+            return
+        }
+        val boxes = if (onScreen) list.childBoxes() else emptyList()
         if (!PageSnap.isSinglePage(box, boxes)) {
             val shape = boxes.take(4).joinToString { "${percent(it.top - box.top, box)}-${percent(it.bottom - box.top, box)}%" }
-            logSwipe(platform, "ignored, not one full page: ${list.className}, ${boxes.size} children at $shape")
+            logSwipe(platform, "ignored, not one full page: ${list.className}, ${boxes.size} children at $shape, glance ${glance.size} of ${list.childCount}")
             onNotVideos(list)
             return
         }
@@ -469,7 +477,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private fun restingChild(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
         val box = node.box()
         return (0 until node.childCount.coerceAtMost(12)).firstNotNullOfOrNull { i ->
-            node.childOnly(i)?.takeIf { it.isVisibleToUser && PageSnap.isResting(box, listOf(it.box())) == true }
+            node.getChild(i)?.takeIf { it.isVisibleToUser && PageSnap.isResting(box, listOf(it.box())) == true }
         }
     }
 
@@ -623,16 +631,22 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     // Android normally makes the app describe everything around an item as well, on the same thread
-    // that draws its screen. These ask for the one item only. Older versions don't offer that.
+    // that draws its screen. These ask for the one item only. Older versions don't offer that, and
+    // some phones or apps don't answer it, so never decide that something isn't a video on a missing answer.
 
     private fun frontWindow(): AccessibilityNodeInfo? =
-        if (Build.VERSION.SDK_INT >= 33) getRootInActiveWindow(NO_PREFETCH) else rootInActiveWindow
+        (if (Build.VERSION.SDK_INT >= 33) getRootInActiveWindow(NO_PREFETCH) else null) ?: rootInActiveWindow
 
     private fun AccessibilityEvent.sourceOnly(): AccessibilityNodeInfo? =
-        if (Build.VERSION.SDK_INT >= 33) getSource(NO_PREFETCH) else source
+        (if (Build.VERSION.SDK_INT >= 33) getSource(NO_PREFETCH) else null) ?: source
 
-    private fun AccessibilityNodeInfo.childOnly(index: Int): AccessibilityNodeInfo? =
-        if (Build.VERSION.SDK_INT >= 33) getChild(index, NO_PREFETCH) else getChild(index)
+    private fun AccessibilityNodeInfo.glanceAtChildren(): List<Box> {
+        if (Build.VERSION.SDK_INT < 33) return emptyList()
+        // Refreshing skips Android's own copy, which can still hold positions from before the swipe.
+        return (0 until childCount.coerceAtMost(12)).mapNotNull { i ->
+            getChild(i, NO_PREFETCH)?.takeIf { it.refresh() }?.box()
+        }
+    }
 
     private fun AccessibilityNodeInfo.box(): Box {
         val r = Rect()
@@ -641,7 +655,7 @@ class ReelAccessibilityService : AccessibilityService() {
     }
 
     private fun AccessibilityNodeInfo.childBoxes(): List<Box> =
-        (0 until childCount.coerceAtMost(12)).mapNotNull { childOnly(it)?.box() }
+        (0 until childCount.coerceAtMost(12)).mapNotNull { getChild(it)?.box() }
 
     companion object {
         private const val NO_PREFETCH = 0

@@ -37,6 +37,16 @@ object PageSnap {
             children.none { minOf(it.bottom, list.bottom) - maxOf(it.top, page.bottom) > list.height * 0.08f }
     }
 
+    /**
+     * Clearly ordinary posts: at least two of them share the screen, together they fill most of it,
+     * and none is a video page. When in doubt this is false.
+     */
+    fun isPlainFeed(list: Box, children: List<Box>): Boolean {
+        if (list.height <= 0 || isSinglePage(list, children)) return false
+        val shown = children.map { minOf(it.bottom, list.bottom) - maxOf(it.top, list.top) }.filter { it > 0 }
+        return shown.count { it > list.height * 0.08f } >= 2 && shown.sum() >= list.height * 0.6f
+    }
+
     /** Whether a feed moved by whole screens, as video pages do. */
     fun isWholePages(distance: Long, pageHeight: Int): Boolean {
         if (pageHeight <= 0) return false
