@@ -24,6 +24,7 @@ import com.reelcounter.app.setup.SetupStep
 object Edition {
     const val APP_NAME = "Feedbrake"
     const val HAS_OVERLAYS = true
+    const val HAS_POWER_BUTTON = true
     val metric = Metric.REELS
 
     const val PERMISSION_TITLE = "Feedbrake uses Android's accessibility permission"
@@ -38,10 +39,14 @@ object Edition {
     /** Switched on in Android settings, but the phone has closed the service. */
     fun isStalled(context: Context): Boolean = !ReelAccessibilityService.isRunning && AutoPause.isSwitchedOn(context)
 
+    /** Gets the Android permission back without the user, if they allowed that from a computer. */
+    fun switchOn(context: Context): Boolean = AutoPause.switchOn(context)
+
     fun turnOff(context: Context) = ReelAccessibilityService.turnOff()
 
     fun onAppOpened(context: Context) {
-        if (ReelAccessibilityService.isRunning && FeedbrakeStore.get(context).settings.value.notification) CounterService.start(context)
+        val settings = FeedbrakeStore.get(context).settings.value
+        if (ReelAccessibilityService.isRunning && settings.power && settings.notification) CounterService.start(context)
     }
 
     fun previewVibration(context: Context) = Haptics.tick(context)
@@ -54,6 +59,7 @@ object Edition {
     fun addPausedShortcut(context: Context, app: Platform) = OpenPausedActivity.addShortcut(context, app)
 
     fun state(context: Context): List<String> = listOf(
+        "Power button: ${if (FeedbrakeStore.get(context).settings.value.power) "on" else "off"}",
         "Connected: ${ReelAccessibilityService.isRunning}",
         "Listed as active by Android: ${AutoPause.isActive(context)}",
         "Switch in settings: ${AutoPause.isSwitchedOn(context)}",

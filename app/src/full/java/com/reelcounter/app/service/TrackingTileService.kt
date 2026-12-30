@@ -7,17 +7,21 @@ import android.os.Build
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
 import com.reelcounter.app.MainActivity
+import com.reelcounter.app.data.FeedbrakeStore
 
-/** Quick Settings tile: one tap turns tracking fully off, for apps that object to accessibility services. */
+/** Quick Settings tile: the same power button as in the app. */
 class TrackingTileService : TileService() {
-    override fun onStartListening() = render(ReelAccessibilityService.isRunning)
+    private val store get() = FeedbrakeStore.get(this)
+
+    override fun onStartListening() = render(ReelAccessibilityService.isRunning && store.settings.value.power)
 
     override fun onClick() {
         if (ReelAccessibilityService.isRunning) {
-            ReelAccessibilityService.turnOff()
-            render(false)
+            store.update { it.copy(power = !it.power) }
+            render(store.settings.value.power)
         } else {
-            openSetup()
+            store.update { it.copy(power = true) }
+            if (!AutoPause.switchOn(this)) openSetup()
         }
     }
 

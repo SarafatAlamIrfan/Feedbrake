@@ -27,6 +27,12 @@ class FeedbrakeStoreTest {
         assertEquals(0, store.allowedUntil)
     }
 
+    @Test fun `the power button is on at first and is remembered`() {
+        assertEquals(true, store.settings.value.power)
+        store.update { it.copy(power = false) }
+        assertEquals(false, FeedbrakeStore(prefs) { date }.settings.value.power)
+    }
+
     @Test fun `counts from many threads are all kept`() {
         val threads = List(8) { Thread { repeat(500) { store.addReels(TIKTOK, 1) } } }
         threads.forEach(Thread::start)

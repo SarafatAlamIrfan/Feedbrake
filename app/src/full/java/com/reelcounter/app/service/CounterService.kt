@@ -57,7 +57,8 @@ class CounterService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_TURN_OFF -> ReelAccessibilityService.turnOff()
+            ACTION_TURN_OFF -> store.update { it.copy(power = false) }
+            ACTION_POWER_ON -> powerOn()
             ACTION_PAUSE -> store.settings.value.pauseApp(intent.getStringExtra(EXTRA_PACKAGE).orEmpty())?.let(::waitForClose)
             ACTION_WAIT -> waitForReturn()
             ACTION_TURN_ON -> turnOn()
@@ -123,6 +124,16 @@ class CounterService : Service() {
         waitForReturn()
     }
 
+    /** From the notification left by the power button. */
+    private fun powerOn() {
+        store.update { it.copy(power = true) }
+        when {
+            // The permission was lost in the meantime.
+            !ReelAccessibilityService.isRunning -> turnOn()
+            !store.settings.value.notification -> stopSelf()
+        }
+    }
+
     private fun stopWaiting() {
         if (watch == null) return
         watch?.cancel()
@@ -140,6 +151,7 @@ class CounterService : Service() {
     companion object {
         const val ACTION_TURN_OFF = "com.reelcounter.app.TURN_OFF"
         private const val ACTION_PAUSE = "com.reelcounter.app.PAUSE"
+        const val ACTION_POWER_ON = "com.reelcounter.app.POWER_ON"
         const val ACTION_TURN_ON = "com.reelcounter.app.TURN_ON"
         private const val ACTION_WAIT = "com.reelcounter.app.WAIT"
         private const val EXTRA_PACKAGE = "package"

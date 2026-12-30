@@ -14,6 +14,7 @@ Feedbrake is a free Android app that counts the Reels, Shorts and TikToks you wa
 - **Counts what you watch.** A video counts after 3 seconds on screen. Videos you skip add nothing.
 - **Stops you at your limit.** Leaving is instant, and 5 more videos takes a 10 second wait. You can choose a notification instead, or only keep count.
 - **Shows the count live.** Use a small pill on the screen, a notification or both, with an optional vibration for each video.
+- **Turns off with one tap.** Use the power button in the app, the notification or the Quick Settings tile. You don't need Android's settings.
 - **Keeps your history.** See the last 7 or 30 days, put a widget on your home screen, and export everything as a CSV file.
 
 ## Which version should I get?

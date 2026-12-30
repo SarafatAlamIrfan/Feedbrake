@@ -10,6 +10,8 @@ enum class PillPosition { BELOW_STATUS_BAR, AROUND_CAMERA }
 enum class AtLimit { BRAKE, NOTIFY, NOTHING }
 
 data class Settings(
+    /** The power button. Off means nothing is read or counted, while the Android permission stays on. */
+    val power: Boolean = true,
     val reelLimit: Int = 50,
     val minuteLimit: Int = 30,
     val customApps: List<Platform> = emptyList(),

@@ -92,6 +92,7 @@ class ReelAccessibilityService : AccessibilityService() {
     private var turnedOffByUs = false
     private var connectedAt = 0L
     private var appListReady = false
+    private var wasPowered = true
 
     override fun onServiceConnected() {
         store = FeedbrakeStore.get(this)
@@ -103,6 +104,7 @@ class ReelAccessibilityService : AccessibilityService() {
         turnedOffByUs = false
         connectedAt = SystemClock.elapsedRealtime()
         appListReady = false
+        wasPowered = store.settings.value.power
         // Android may reuse this object after disconnecting it, and by then the old scope is gone.
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         notifier.clearOffReminder()
@@ -120,6 +122,7 @@ class ReelAccessibilityService : AccessibilityService() {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) pauseFor(app)
             return
         }
+        if (!settings.power) return
         val platform = settings.trackedApp(pkg) ?: return
         when {
             event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED -> onScrolled(event, platform)
@@ -156,7 +159,7 @@ class ReelAccessibilityService : AccessibilityService() {
         ProblemLog.add(this, if (turnedOffByUs) "off, by Feedbrake, $after" else "off, by the phone or in settings, $after")
         when {
             pausing -> Unit
-            turnedOffByUs -> CounterService.stop(this)
+            turnedOffByUs || !store.settings.value.power -> CounterService.stop(this)
             // Some phones only suspend the service for a moment, for example while Settings is open.
             else -> CounterService.waitForReturn(this)
         }
@@ -193,8 +196,20 @@ class ReelAccessibilityService : AccessibilityService() {
     // --- Settings -------------------------------------------------------------------------------
 
     private fun onSettingsChanged(settings: Settings) {
-        if (appListReady) limitToChosenApps(settings.platforms + settings.pauseApps)
-        if (settings.notification) CounterService.start(this) else CounterService.stop(this)
+        if (appListReady) limitToChosenApps(appsToWatch(settings))
+        if (settings.power != wasPowered) {
+            ProblemLog.add(this, if (settings.power) "power button on" else "power button off")
+            if (settings.power) notifier.clearOffReminder() else notifier.showPoweredOff()
+        }
+        wasPowered = settings.power
+        if (settings.power && settings.notification) CounterService.start(this) else CounterService.stop(this)
+        if (!settings.power) {
+            main.removeCallbacks(settleGesture)
+            gestureList = null
+            dropCandidate()
+            endSession()
+            return
+        }
         val s = session ?: return
         if (s.platform !in settings.platforms) endSession() else showCounter(s, settings)
     }
@@ -212,11 +227,14 @@ class ReelAccessibilityService : AccessibilityService() {
                 return
             }
             appListReady = true
-            val settings = store.settings.value
-            limitToChosenApps(settings.platforms + settings.pauseApps)
+            limitToChosenApps(appsToWatch(store.settings.value))
             ProblemLog.add(this@ReelAccessibilityService, "app list sent")
         }
     }
+
+    /** With the power off, only the apps Feedbrake has to disappear for, as they object even when it does nothing. */
+    private fun appsToWatch(settings: Settings): Set<Platform> =
+        if (settings.power) settings.platforms + settings.pauseApps else settings.pauseApps.toSet()
 
     /** Android then never sends this service anything from any other app. */
     private fun limitToChosenApps(platforms: Set<Platform>) {

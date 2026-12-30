@@ -99,7 +99,15 @@ fun AppUi(
                     val month = remember(today) { store.history(30) }
                     if (screen == Screen.TODAY) {
                         val streak = StatsMath.streak(month, Edition.metric, settings.limit(Edition.metric))
-                        TodayScreen(today, settings, streak, status, openSetup)
+                        val context = LocalContext.current
+                        TodayScreen(
+                            today, settings, streak, status,
+                            onPower = { on ->
+                                store.update { it.copy(power = on) }
+                                if (on && status != TrackingStatus.ON && !Edition.switchOn(context)) openSetup()
+                            },
+                            onSetUp = openSetup,
+                        )
                     } else {
                         HistoryScreen(month, settings)
                     }

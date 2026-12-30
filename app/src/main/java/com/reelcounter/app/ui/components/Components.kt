@@ -1,6 +1,8 @@
 package com.reelcounter.app.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -33,7 +36,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -51,6 +60,33 @@ fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifi
 @Composable
 fun SecondaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     OutlinedButton(onClick, modifier, shape = ButtonShape, contentPadding = ButtonPadding) { Text(text, style = Type.label) }
+}
+
+/** Filled while Feedbrake is on, an outline while it is off. The word says the same without relying on looks. */
+@Composable
+fun PowerButton(on: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val fill = if (on) MaterialTheme.colorScheme.primary else Color.Transparent
+    val ink = if (on) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+    Row(
+        modifier
+            .clip(CircleShape)
+            .background(fill)
+            .border(2.dp, if (on) fill else MaterialTheme.colorScheme.outline, CircleShape)
+            .toggleable(on, role = Role.Switch) { onClick() }
+            .semantics { contentDescription = "Feedbrake power" }
+            .heightIn(min = 52.dp)
+            .padding(horizontal = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Canvas(Modifier.size(22.dp)) {
+            val line = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round)
+            val inset = line.width / 2
+            drawArc(ink, -50f, 280f, false, Offset(inset, inset), Size(size.width - line.width, size.height - line.width), style = line)
+            drawLine(ink, Offset(center.x, inset), Offset(center.x, center.y), line.width, StrokeCap.Round)
+        }
+        Text(if (on) "On" else "Off", style = Type.label, color = ink)
+    }
 }
 
 @Composable

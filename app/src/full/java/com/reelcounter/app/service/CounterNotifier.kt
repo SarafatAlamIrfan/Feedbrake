@@ -11,6 +11,7 @@ import com.reelcounter.app.Edition
 import com.reelcounter.app.MainActivity
 import com.reelcounter.app.R
 import com.reelcounter.app.core.Platform
+import com.reelcounter.app.data.FeedbrakeStore
 
 /** Optional notifications. Android drops them silently if the user has not allowed notifications. */
 class CounterNotifier(private val context: Context) {
@@ -50,6 +51,8 @@ class CounterNotifier(private val context: Context) {
 
     /** Shown whenever Feedbrake is off, however that happened. Disappears once it is on again. */
     fun showOffReminder(forApp: String? = null) {
+        // Switched off with the power button on purpose, so don't ask for it back.
+        if (!FeedbrakeStore.get(context).settings.value.power) return
         val direct = AutoPause.canSwitchOn(context)
         val tap = if (direct) {
             PendingIntent.getForegroundService(
@@ -75,6 +78,24 @@ class CounterNotifier(private val context: Context) {
                 .build(),
         )
     }
+
+    /** After the power button, wherever it was pressed: the quickest way back. Can be swiped away. */
+    fun showPoweredOff() = manager.notify(
+        OFF_ID,
+        base(OFF)
+            .setContentTitle("Feedbrake is off")
+            .setContentText("Nothing is being counted")
+            .addAction(
+                0, "Turn on",
+                PendingIntent.getForegroundService(
+                    context, 6,
+                    Intent(context, CounterService::class.java).setAction(CounterService.ACTION_POWER_ON),
+                    PendingIntent.FLAG_IMMUTABLE,
+                ),
+            )
+            .setOnlyAlertOnce(true)
+            .build(),
+    )
 
     /** For a chosen app that looked for accessibility services before Feedbrake was gone. */
     fun showReopen(app: Platform) = manager.notify(

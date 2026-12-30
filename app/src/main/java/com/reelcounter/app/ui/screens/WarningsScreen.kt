@@ -26,13 +26,13 @@ fun WarningsScreen(tracking: Boolean, onChooseApps: () -> Unit, onTurnOff: () ->
         if (Edition.HAS_OVERLAYS) {
             Paragraph("Some apps refuse to open while any accessibility service they don't know is switched on. They can't tell which ones are harmless.")
             SectionTitle("What you can do")
-            Paragraph("The warning only appears while Feedbrake is on. Choose the apps that show it, and Feedbrake turns itself off whenever you open one.")
+            Paragraph("The warning appears while Feedbrake's accessibility switch is on in Android's settings. Choose the apps that show it, and Feedbrake switches it off whenever you open one.")
             Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp)) { PrimaryButton("Choose apps", onChooseApps) }
-            Paragraph("You can also turn it off yourself.")
+            Paragraph("You can also switch it off now. You'll have to switch it on again in Android's settings.")
             if (tracking) {
-                Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp)) { SecondaryButton("Turn off tracking now", onTurnOff) }
+                Column(Modifier.padding(horizontal = ScreenPadding, vertical = 8.dp)) { SecondaryButton("Switch off accessibility", onTurnOff) }
             }
-            Paragraph("Or use Turn off in Feedbrake's notification, or add the Feedbrake tile to your Quick Settings. A notification then takes you back to turn it on.")
+            Paragraph("The power button is different. It stops counting, but the accessibility switch stays on, so these apps can still show the warning.")
             SectionTitle("To never see it")
             Paragraph("Use Feedbrake Lite instead. It has no accessibility service, so there is nothing for these apps to find. It measures time, not single videos.")
         } else {

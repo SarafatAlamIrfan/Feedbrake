@@ -17,6 +17,9 @@ import com.reelcounter.app.setup.SetupStep
 object Edition {
     const val APP_NAME = "Feedbrake Lite"
     const val HAS_OVERLAYS = false
+
+    /** Lite reads the time from Android's own log afterwards, so there is nothing running to switch off. */
+    const val HAS_POWER_BUTTON = false
     val metric = Metric.MINUTES
 
     const val PERMISSION_TITLE = "Feedbrake Lite uses Android's usage access"
@@ -30,6 +33,8 @@ object Edition {
 
     /** Lite reads Android's own log, so nothing is missed while it is closed. */
     fun isStalled(context: Context): Boolean = false
+
+    fun switchOn(context: Context): Boolean = false
 
     fun turnOff(context: Context) {
         MonitorService.stop(context)

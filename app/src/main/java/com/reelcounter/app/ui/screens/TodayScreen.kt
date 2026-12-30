@@ -2,6 +2,7 @@ package com.reelcounter.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,6 +29,7 @@ import com.reelcounter.app.data.Settings
 import com.reelcounter.app.ui.TrackingStatus
 import com.reelcounter.app.ui.components.Line
 import com.reelcounter.app.ui.components.Muted
+import com.reelcounter.app.ui.components.PowerButton
 import com.reelcounter.app.ui.components.PrimaryButton
 import com.reelcounter.app.ui.components.RoadGauge
 import com.reelcounter.app.ui.components.ScreenPadding
@@ -38,14 +40,24 @@ import com.reelcounter.app.ui.theme.Type
 import kotlin.math.roundToInt
 
 @Composable
-fun TodayScreen(today: DayStats, settings: Settings, streak: Int, status: TrackingStatus, onSetUp: () -> Unit) {
+fun TodayScreen(today: DayStats, settings: Settings, streak: Int, status: TrackingStatus, onPower: (Boolean) -> Unit, onSetUp: () -> Unit) {
     val metric = Edition.metric
     val value = today.value(metric)
     val limit = settings.limit(metric)
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        ScreenTitle("Today")
-        if (status != TrackingStatus.ON) TrackingNotice(status, onSetUp)
+        if (Edition.HAS_POWER_BUTTON) {
+            // Shows what is really happening: without the Android permission it is off, whatever was chosen.
+            val on = settings.power && status == TrackingStatus.ON
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { ScreenTitle("Today") }
+                PowerButton(on, Modifier.padding(end = ScreenPadding, top = 8.dp)) { onPower(!on) }
+            }
+            if (!settings.power) Muted("Feedbrake is off. Nothing is being counted.", Modifier.padding(horizontal = ScreenPadding))
+        } else {
+            ScreenTitle("Today")
+        }
+        if (settings.power && status != TrackingStatus.ON) TrackingNotice(status, onSetUp)
 
         Row(Modifier.padding(horizontal = ScreenPadding, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             RoadGauge(value, limit, Modifier.width(76.dp).height(280.dp))

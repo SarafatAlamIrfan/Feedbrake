@@ -75,6 +75,7 @@ class FeedbrakeStore internal constructor(
     fun update(change: (Settings) -> Settings) = synchronized(lock) {
         val s = change(_settings.value)
         prefs.edit().apply {
+            putBoolean("power", s.power)
             putInt("reel_limit", s.reelLimit)
             putInt("minute_limit", s.minuteLimit)
             everAdded = (s.customApps + everAdded).distinct()
@@ -155,6 +156,7 @@ class FeedbrakeStore internal constructor(
         val oldChoice = prefs.getString("live_counter", null)
             ?: if (prefs.getString("display_mode", null) == "NOTIFICATION_BAR") "NOTIFICATION" else null
         return Settings(
+            power = prefs.getBoolean("power", d.power),
             reelLimit = prefs.getInt("reel_limit", d.reelLimit),
             minuteLimit = prefs.getInt("minute_limit", d.minuteLimit),
             customApps = custom,
